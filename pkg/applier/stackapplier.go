@@ -10,6 +10,7 @@ import (
 	"time"
 
 	fswatch "github.com/k0sproject/k0s/internal/os/fs/watch"
+	internallog "github.com/k0sproject/k0s/internal/pkg/log"
 	"github.com/k0sproject/k0s/internal/sync/activity"
 
 	"github.com/avast/retry-go"
@@ -52,6 +53,7 @@ func (s *StackApplier) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 
+	ctx = internallog.AttachToContext(ctx, s.log)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
