@@ -93,7 +93,7 @@ spec:
         - name: KUBERNETES_SERVICE_PORT
           value: "{{ .APIServer.Port }}"
         - name: KUBERNETES_DNS_SERVERS
-          value: "{{ .ClusterDNSIP }}"
+          value: "{{ join "," .ClusterDNSIPs }}"
         - name: KUBERNETES_SERVICE_CIDRS
           value: "{{ .ServiceCIDRIPv4 }}"
         # CNI MTU Config variable

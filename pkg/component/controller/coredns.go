@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"net"
 	"path/filepath"
 	"reflect"
 	"time"
@@ -251,7 +252,18 @@ metadata:
 spec:
   selector:
     k8s-app: kube-dns
-  clusterIP: {{ .ClusterDNSIP }}
+  clusterIP: {{ index .ClusterDNSIPs 0 }}
+  clusterIPs:
+  {{- range .ClusterDNSIPs }}
+  - {{ . | quote }}
+  {{- end }}
+  ipFamilies:
+  {{- range .ClusterDNSIPFamilies }}
+  - {{ . | quote }}
+  {{- end }}
+  {{- if gt 1 (.ClusterDNSIPs | len) }}
+  ipFamilyPolicy: PreferDualStack
+  {{- end }}
   ports:
   - name: dns
     port: 53
@@ -271,7 +283,8 @@ var _ manager.Reconciler = (*CoreDNS)(nil)
 
 // CoreDNS is the component implementation to manage CoreDNS
 type CoreDNS struct {
-	dnsAddress             string
+	dnsAddresses           []net.IP
+	dnsAddressFamilies     []string
 	clusterDomain          string
 	client                 metadata.Interface
 	log                    *logrus.Entry
@@ -284,7 +297,8 @@ type CoreDNS struct {
 
 type coreDNSConfig struct {
 	Replicas                   int
-	ClusterDNSIP               string
+	ClusterDNSIPs              []net.IP
+	ClusterDNSIPFamilies       []string
 	ClusterDomain              string
 	Image                      string
 	PullPolicy                 string
@@ -295,9 +309,18 @@ type coreDNSConfig struct {
 
 // NewCoreDNS creates new instance of CoreDNS component
 func NewCoreDNS(k0sVars *config.CfgVars, clientFactory k8sutil.ClientFactoryInterface, nodeConfig *v1beta1.ClusterConfig) (*CoreDNS, error) {
-	dnsAddress, err := nodeConfig.Spec.Network.DNSAddress(nodeConfig.Spec.PrimaryAddressFamily())
+	dnsAddresses, err := nodeConfig.Spec.Network.DNSAddresses(nodeConfig.Spec.PrimaryAddressFamily())
 	if err != nil {
 		return nil, err
+	}
+
+	var addressFamilies []string
+	for _, address := range dnsAddresses {
+		if address.To4() == nil {
+			addressFamilies = append(addressFamilies, "IPv6")
+		} else {
+			addressFamilies = append(addressFamilies, "IPv4")
+		}
 	}
 
 	client, err := clientFactory.GetMetadataClient()
@@ -306,11 +329,12 @@ func NewCoreDNS(k0sVars *config.CfgVars, clientFactory k8sutil.ClientFactoryInte
 	}
 
 	return &CoreDNS{
-		dnsAddress:    dnsAddress,
-		clusterDomain: nodeConfig.Spec.Network.ClusterDomain,
-		client:        client,
-		log:           logrus.WithField("component", "coredns"),
-		manifestDir:   filepath.Join(k0sVars.ManifestsDir, "coredns"),
+		dnsAddresses:       dnsAddresses,
+		dnsAddressFamilies: addressFamilies,
+		clusterDomain:      nodeConfig.Spec.Network.ClusterDomain,
+		client:             client,
+		log:                logrus.WithField("component", "coredns"),
+		manifestDir:        filepath.Join(k0sVars.ManifestsDir, "coredns"),
 	}, nil
 }
 
@@ -358,11 +382,12 @@ func (c *CoreDNS) getConfig(ctx context.Context, clusterConfig *v1beta1.ClusterC
 	nodeCount := len(nodes.Items)
 
 	config := coreDNSConfig{
-		Replicas:      replicaCount(nodeCount),
-		ClusterDomain: c.clusterDomain,
-		ClusterDNSIP:  c.dnsAddress,
-		Image:         clusterConfig.Spec.Images.CoreDNS.URI(),
-		PullPolicy:    clusterConfig.Spec.Images.DefaultPullPolicy,
+		Replicas:             replicaCount(nodeCount),
+		ClusterDomain:        c.clusterDomain,
+		ClusterDNSIPs:        c.dnsAddresses,
+		ClusterDNSIPFamilies: c.dnsAddressFamilies,
+		Image:                clusterConfig.Spec.Images.CoreDNS.URI(),
+		PullPolicy:           clusterConfig.Spec.Images.DefaultPullPolicy,
 	}
 
 	if config.Replicas <= 1 {
