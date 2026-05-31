@@ -173,15 +173,8 @@ func (n *Network) Validate() []error {
 	return errors
 }
 
-// DNSAddress calculates the 10th address of configured service CIDR block.
-func (n *Network) DNSAddress(primaryAddressFamily PrimaryAddressFamilyType) (string, error) {
-	addresses, err := n.DNSAddresses(primaryAddressFamily)
-	if err != nil {
-		return "", err
-	}
-	return addresses[0].String(), nil
-}
-
+// DNSAddresses calculates the 10th address of the configured service CIDR block of each configured address family
+// with the first address being of the primary family
 func (n *Network) DNSAddresses(primaryAddressFamily PrimaryAddressFamilyType) ([]net.IP, error) {
 	var cidrs []string
 	if n.DualStack.Enabled {
