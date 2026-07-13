@@ -62,7 +62,7 @@ require (
 	google.golang.org/grpc v1.83.2
 	helm.sh/helm/v3 v3.20.2
 	modernc.org/sqlite v1.46.0
-	oras.land/oras-go/v2 v2.6.1
+	oras.land/oras-go/v2 v2.6.2
 	sigs.k8s.io/controller-runtime v0.23.1
 	sigs.k8s.io/yaml v1.6.0
 )
