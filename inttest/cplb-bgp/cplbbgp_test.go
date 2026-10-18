@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"slices"
 	"strconv"
@@ -32,6 +33,12 @@ type cplbBGPSuite struct {
 	isIPv6Only bool
 }
 
+// The IPv4 VIP that the IPv6-only controllers advertise over their IPv6 sessions.
+const ipv4VIP = "10.254.254.20"
+
+// The IPv4 address that the requests to the IPv4 VIP come from.
+const ipv4Source = "192.0.2.100"
+
 const controllerConfig = `
 spec:
   images:
@@ -47,7 +54,8 @@ spec:
       enabled: true
       type: BGP
       bgp:
-        virtualIPs: ["{{ .VIP }}/{{ .Bits }}"]
+        virtualIPs: ["{{ .VIP }}/{{ .Bits }}"{{ if .IPv6 }}, "{{ .IPv4VIP }}/32"{{ end }}]
+        communities: ["65000:100", "65000:1:100"]
         as: {{ .AS }}
 {{- if .RouterID }}
         routerID: {{ .RouterID }}
@@ -55,9 +63,20 @@ spec:
         peers:
         - address: {{ .Router }}
           as: 65000
+{{- if .IPv6 }}
+          extendedNextHop: true
+          bfd: {}
+{{- else }}
+          password: k0s-test
+{{- end }}
 `
 
 const routerConfig = `frr defaults datacenter
+{{- if eq .Family "ipv6" }}
+interface eth0
+ ipv6 nd prefix {{ .Prefix }} no-autoconfig
+exit
+{{- end }}
 router bgp 65000
  bgp router-id 192.0.2.254
  no bgp ebgp-requires-policy
@@ -65,6 +84,12 @@ router bgp 65000
  neighbor controllers peer-group
  neighbor controllers remote-as {{ .AS }}
  neighbor controllers passive
+ neighbor controllers capability extended-nexthop
+{{- if eq .Family "ipv6" }}
+ neighbor controllers bfd
+{{- else }}
+ neighbor controllers password k0s-test
+{{- end }}
 {{- range .Controllers }}
  neighbor {{ . }} peer-group controllers
 {{- end }}
@@ -73,6 +98,12 @@ router bgp 65000
   maximum-paths 8
   maximum-paths ibgp 8
  exit-address-family
+{{- if eq .Family "ipv6" }}
+ address-family ipv4 unicast
+  neighbor controllers activate
+  maximum-paths 8
+ exit-address-family
+{{- end }}
 `
 
 func (s *cplbBGPSuite) address(node string) string {
@@ -100,11 +131,14 @@ func (s *cplbBGPSuite) TestK0sGetsUp() {
 		controllers = append(controllers, s.address(s.ControllerNode(idx)))
 		nodes = append(nodes, s.ControllerNode(idx))
 	}
+	// The extended next hop capability makes FRR send router advertisements, which mustn't add addresses to the nodes.
+	prefix, err := netip.ParseAddr(routerAddress)
+	s.Require().NoError(err)
 	s.PutFileTemplate(router, "/etc/frr/frr.conf", routerConfig, map[string]any{
-		"AS": as, "Controllers": controllers, "Family": family,
+		"AS": as, "Controllers": controllers, "Family": family, "Prefix": netip.PrefixFrom(prefix, 64).Masked(),
 	})
 	s.exec(ctx, router, strings.Join([]string{
-		"sed -i s/^bgpd=no/bgpd=yes/ /etc/frr/daemons",
+		"sed -i -e s/^bgpd=no/bgpd=yes/ -e s/^bfdd=no/bfdd=yes/ /etc/frr/daemons",
 		"sysctl -w net.ipv4.fib_multipath_hash_policy=1 net.ipv6.fib_multipath_hash_policy=1",
 		"sysctl -w net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1 net.ipv4.conf.all.send_redirects=0 net.ipv4.conf.eth0.send_redirects=0",
 		"rc-service frr start </dev/null >/dev/null 2>&1",
@@ -113,6 +147,9 @@ func (s *cplbBGPSuite) TestK0sGetsUp() {
 	// The nodes don't learn routes from the router, and the join tokens point at the VIP.
 	for _, node := range nodes {
 		s.exec(ctx, node, fmt.Sprintf("%s route add %s/%d via %s && sysctl -w net.ipv4.conf.all.accept_redirects=0 net.ipv6.conf.all.accept_redirects=0", ipCmd, vip, bits, routerAddress))
+		if s.isIPv6Only {
+			s.exec(ctx, node, fmt.Sprintf("ip route add %s/32 via inet6 %s", ipv4VIP, routerAddress))
+		}
 	}
 
 	featureGates := "--feature-gates=ControlPlaneLoadBalancingBGP=true"
@@ -130,15 +167,14 @@ func (s *cplbBGPSuite) TestK0sGetsUp() {
 			routerID = fmt.Sprintf("192.0.2.%d", 11+idx)
 		}
 		s.PutFileTemplate(s.ControllerNode(idx), "/tmp/k0s.yaml", controllerConfig, map[string]any{
-			"VIP": vip, "Bits": bits, "AS": as, "RouterID": routerID, "Router": routerAddress, "IPv6": s.isIPv6Only,
+			"VIP": vip, "IPv4VIP": ipv4VIP, "Bits": bits, "AS": as, "RouterID": routerID, "Router": routerAddress, "IPv6": s.isIPv6Only,
 		})
 		args := append([]string{"--config=/tmp/k0s.yaml", featureGates}, extraArgs...)
 		s.Require().NoError(s.InitController(idx, append(args, joinToken)...))
 		s.Require().NoError(s.WaitJoinAPI(s.ControllerNode(idx)))
 		if idx == 0 {
-			t, err := s.GetJoinToken(token.RoleController)
+			joinToken, err = s.GetJoinToken(token.RoleController)
 			s.Require().NoError(err)
-			joinToken = t
 		}
 	}
 
@@ -147,14 +183,73 @@ func (s *cplbBGPSuite) TestK0sGetsUp() {
 		assert.Equal(c, slices.Sorted(slices.Values(controllers)), s.nextHops(ctx, family, vip, bits), "Every controller should be a next hop of the VIP")
 	}, 3*time.Minute, time.Second)
 
-	s.T().Log("Testing that requests routed to the VIP reach every controller")
-	// The second worker machine's connections are forwarded by the router, which hashes them with their ports.
-	probe := fmt.Sprintf(`for i in $(seq 20); do c=$(curl -sk -m 5 -o /dev/null -w '%%{certs}' https://%s/healthz) && [ -n "$c" ] && echo "$c" | sha256sum; done | sort -u | wc -l`,
-		net.JoinHostPort(vip, "6443"))
+	s.T().Log("Testing that the VIP is only on lo, without a proxy")
+	for idx := range s.ControllerCount {
+		node := s.ControllerNode(idx)
+		s.Contains(s.exec(ctx, node, "ip -o addr show dev lo"), fmt.Sprintf(" %s/%d ", vip, bits))
+		s.NotContains(s.exec(ctx, node, "ip -o addr show dev eth0"), " "+vip+"/")
+		s.NotContains(s.exec(ctx, node, "netstat -tln"), ":6444 ")
+		if s.isIPv6Only {
+			s.Contains(s.exec(ctx, node, "ip -o addr show dev lo"), " "+ipv4VIP+"/32 ")
+			s.NotContains(s.exec(ctx, node, "ip -o addr show dev eth0"), " "+ipv4VIP+"/")
+		}
+	}
+
+	if s.isIPv6Only {
+		s.T().Log("Waiting for the BFD sessions")
+		s.Require().EventuallyWithT(func(c *assert.CollectT) {
+			assert.Equal(c, strconv.Itoa(s.ControllerCount), strings.TrimSpace(s.exec(ctx, router, "vtysh -c 'show bfd peers brief' | grep -c ' up ' || true")))
+		}, time.Minute, time.Second)
+	}
+
+	frozen := s.ControllerNode(1)
+	s.T().Logf("Testing that %s withdraws its route while its API server isn't ready", frozen)
+	s.exec(ctx, frozen, "pkill -STOP kube-apiserver")
 	s.Require().EventuallyWithT(func(c *assert.CollectT) {
-		assert.Equal(c, strconv.Itoa(s.ControllerCount), strings.TrimSpace(s.exec(ctx, s.WorkerNode(1), probe)),
-			"Requests to the VIP should reach every controller")
+		assert.Equal(c, slices.Sorted(slices.Values([]string{controllers[0], controllers[2]})), s.nextHops(ctx, family, vip, bits))
 	}, time.Minute, time.Second)
+	s.Contains(s.exec(ctx, router, fmt.Sprintf("vtysh -c 'show bgp neighbors %s json'", controllers[1])), `"bgpState":"Established"`,
+		"The BGP session should stay up")
+	s.NotContains(s.exec(ctx, frozen, "ip -o addr show dev lo"), " "+vip+"/")
+	s.exec(ctx, frozen, "pkill -CONT kube-apiserver")
+	s.Require().EventuallyWithT(func(c *assert.CollectT) {
+		assert.Equal(c, slices.Sorted(slices.Values(controllers)), s.nextHops(ctx, family, vip, bits))
+	}, time.Minute, time.Second)
+
+	s.T().Log("Testing that the VIP route carries the configured communities")
+	route := s.exec(ctx, router, fmt.Sprintf("vtysh -c 'show bgp %s unicast %s/%d json'", family, vip, bits))
+	s.Contains(route, `"65000:100"`, "The VIP route should carry the standard community")
+	s.Contains(route, `"65000:1:100"`, "The VIP route should carry the large community")
+
+	if s.isIPv6Only {
+		s.T().Log("Waiting for every controller to advertise the IPv4 VIP over its IPv6 session")
+		s.Require().EventuallyWithT(func(c *assert.CollectT) {
+			assert.Equal(c, slices.Sorted(slices.Values(controllers)), s.nextHops(ctx, "ipv4", ipv4VIP, 32),
+				"Every controller should be an IPv6 next hop of the IPv4 VIP")
+		}, time.Minute, time.Second)
+	}
+
+	s.T().Log("Testing that requests routed to the VIPs reach every controller")
+	// The second worker machine's connections are forwarded by the router, which hashes them with their ports.
+	probeVIPs := []string{vip}
+	if s.isIPv6Only {
+		probeVIPs = append(probeVIPs, ipv4VIP)
+		// The machines only have IPv6 addresses, so the IPv4 requests need a source address that's routed over IPv6.
+		worker := s.WorkerNode(1)
+		s.exec(ctx, worker, fmt.Sprintf("ip addr add %s/32 dev lo && ip route replace %s/32 via inet6 %s src %s", ipv4Source, ipv4VIP, routerAddress, ipv4Source))
+		s.exec(ctx, router, fmt.Sprintf("ip route add %s/32 via inet6 %s", ipv4Source, s.address(worker)))
+		for idx := range s.ControllerCount {
+			s.exec(ctx, s.ControllerNode(idx), fmt.Sprintf("ip route add %s/32 via inet6 %s", ipv4Source, routerAddress))
+		}
+	}
+	for _, probeVIP := range probeVIPs {
+		probe := fmt.Sprintf(`for i in $(seq 20); do c=$(curl -sk -m 5 -o /dev/null -w '%%{certs}' https://%s/healthz) && [ -n "$c" ] && echo "$c" | sha256sum; done | sort -u | wc -l`,
+			net.JoinHostPort(probeVIP, "6443"))
+		s.Require().EventuallyWithT(func(c *assert.CollectT) {
+			assert.Equal(c, strconv.Itoa(s.ControllerCount), strings.TrimSpace(s.exec(ctx, s.WorkerNode(1), probe)),
+				"Requests to %s should reach every controller", probeVIP)
+		}, time.Minute, time.Second)
+	}
 
 	s.T().Log("Joining a worker through the VIP")
 	workerToken, err := s.GetJoinToken(token.RoleWorker)
@@ -197,6 +292,12 @@ func (s *cplbBGPSuite) TestK0sGetsUp() {
 	s.Require().EventuallyWithT(func(c *assert.CollectT) {
 		assert.Equal(c, slices.Sorted(slices.Values(controllers[:2])), s.nextHops(ctx, family, vip, bits), "The stopped controller should withdraw its route")
 	}, time.Minute, time.Second)
+
+	s.T().Logf("Starting %s again", stopped)
+	s.Require().NoError(s.StartController(stopped))
+	s.Require().EventuallyWithT(func(c *assert.CollectT) {
+		assert.Equal(c, slices.Sorted(slices.Values(controllers)), s.nextHops(ctx, family, vip, bits), "The restarted controller should advertise the VIP again")
+	}, 3*time.Minute, time.Second)
 }
 
 func (s *cplbBGPSuite) exec(ctx context.Context, node, cmd string) string {
