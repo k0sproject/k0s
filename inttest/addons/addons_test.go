@@ -56,6 +56,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	utilrand "k8s.io/apimachinery/pkg/util/rand"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -236,6 +237,7 @@ func (as *AddonsSuite) TestHelmBasedAddons() {
 	as.Run("mTLS OCI registry", func() { as.testMTLSAuth() })
 	as.Run("Controller restart recovery", func() { as.testControllerRestartRecovery(kc) })
 	as.Run("Chart ordering", func() { as.testChartOrdering() })
+	as.Run("Helm history limit", func() { as.testHistoryMax() })
 
 	as.doTestAddonUpdate(ctx, addonName)
 	chart := as.waitForTestRelease(addonName, "0.6.0", metav1.NamespaceDefault, 2)
@@ -862,6 +864,54 @@ func (as *AddonsSuite) doTestAddonUpdate(ctx context.Context, addonName string) 
 		}},
 	)
 	as.Require().NoError(err)
+}
+
+func (as *AddonsSuite) testHistoryMax() {
+	ctx := as.TContext()
+	releaseName := "history-limit-test"
+	chartName := "k0s-addon-chart-" + releaseName
+
+	k0sClients, err := as.AutopilotClient(as.ControllerNode(0))
+	as.Require().NoError(err)
+	kc, err := as.KubeClient(as.ControllerNode(0))
+	as.Require().NoError(err)
+	charts := k0sClients.HelmV1beta1().Charts(metav1.NamespaceSystem)
+
+	chart := &helmv1beta1.Chart{
+		APIVersion: helmv1beta1.GroupVersion.String(),
+		Kind:       "Chart",
+		Name:       chartName,
+		Namespace:  metav1.NamespaceSystem,
+		Finalizers: []string{
+			"helm.k0sproject.io/uninstall-helm-release",
+		},
+		Spec: helmv1beta1.ChartSpec{
+			ChartName:   "ealenn/echo-server",
+			ReleaseName: releaseName,
+			Version:     "0.5.0",
+			Namespace:   metav1.NamespaceDefault,
+			Values:      "replicaCount: 1",
+			HistoryMax:  2,
+		},
+	}
+	_, err = charts.Create(ctx, chart, metav1.CreateOptions{})
+	as.Require().NoError(err)
+
+	as.waitForTestRelease(releaseName, "0.6.0", metav1.NamespaceDefault, 1)
+	for revision := int64(2); revision <= 4; revision++ {
+		chart, err = charts.Get(ctx, chartName, metav1.GetOptions{})
+		as.Require().NoError(err)
+		chart.Spec.Values = fmt.Sprintf("replicaCount: %d", revision)
+		_, err = charts.Update(ctx, chart, metav1.UpdateOptions{})
+		as.Require().NoError(err)
+		as.waitForTestRelease(releaseName, "0.6.0", metav1.NamespaceDefault, revision)
+	}
+
+	secrets, err := kc.CoreV1().Secrets(metav1.NamespaceDefault).List(ctx, metav1.ListOptions{
+		LabelSelector: labels.Set{"owner": "helm", "name": releaseName}.AsSelector().String(),
+	})
+	as.Require().NoError(err)
+	as.Require().Len(secrets.Items, 2, "Helm should retain only historyMax revisions")
 }
 
 // testControllerRestartRecovery tests that charts stuck in pending-install state
