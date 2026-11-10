@@ -14,6 +14,7 @@ import (
 	internallog "github.com/k0sproject/k0s/internal/pkg/log"
 	"github.com/k0sproject/k0s/internal/supervised"
 	"github.com/k0sproject/k0s/internal/supervisor"
+	"github.com/k0sproject/k0s/pkg/component/worker/containerd"
 )
 
 //go:generate make codegen
@@ -22,6 +23,7 @@ var loggingBackend, shutdownLogging = internallog.InitLogging()
 
 func main() {
 	supervisor.TerminationHelperHook()
+	containerd.DumpContainerAppArmorDefaultProfileHook()
 
 	ctx := context.Background()
 	if loggingBackend != nil {
