@@ -29,8 +29,11 @@ const (
 	// componentName identifies this component in logs and events
 	componentName = "containerd-deprecation-monitor"
 
-	// Node condition type indicating containerd deprecation warnings
-	nodeConditionContainerdNoDeprecations corev1.NodeConditionType = "ContainerdHasNoDeprecations"
+	// Node condition following standard polarity: True when containerd reports deprecations.
+	nodeConditionContainerdDeprecationsDetected corev1.NodeConditionType = "ContainerdDeprecationsDetected"
+
+	// Legacy condition name with inverted polarity; removed when updating node status.
+	nodeConditionContainerdNoDeprecationsLegacy corev1.NodeConditionType = "ContainerdHasNoDeprecations"
 
 	// Event reason for deprecation detection
 	eventReasonDeprecationDetected = "ContainerdDeprecationDetected"
@@ -193,48 +196,52 @@ func (d *DeprecationMonitor) getDeprecationWarnings(ctx context.Context) ([]*int
 	return resp.Deprecations, nil
 }
 
-// updateNodeCondition updates the ContainerdHasNoDeprecations condition on the node
+// updateNodeCondition updates the ContainerdDeprecationsDetected condition on the node
 func (d *DeprecationMonitor) updateNodeCondition(ctx context.Context, client kubernetes.Interface, hasDeprecations bool) error {
 	node, err := client.CoreV1().Nodes().Get(ctx, string(d.nodeName), metav1.GetOptions{})
 	if err != nil {
 		return fmt.Errorf("failed to get node: %w", err)
 	}
 
-	// Prepare the new condition
 	var status corev1.ConditionStatus
 	var reason, message string
 
 	if hasDeprecations {
-		status = corev1.ConditionFalse
+		status = corev1.ConditionTrue
 		reason = "DeprecationsDetected"
 		message = "Containerd has detected deprecated configuration or runtime features"
 	} else {
-		status = corev1.ConditionTrue
+		status = corev1.ConditionFalse
 		reason = "NoDeprecations"
 		message = "No containerd deprecation warnings detected"
 	}
 
-	// Update or add the condition
 	now := metav1.Now()
 	conditionFound := false
-
+	filtered := node.Status.Conditions[:0]
 	for i := range node.Status.Conditions {
-		if node.Status.Conditions[i].Type == nodeConditionContainerdNoDeprecations {
-			// Preserve LastTransitionTime if status hasn't changed
-			if node.Status.Conditions[i].Status != status {
-				node.Status.Conditions[i].LastTransitionTime = now
-			}
-			node.Status.Conditions[i].Status = status
-			node.Status.Conditions[i].Reason = reason
-			node.Status.Conditions[i].Message = message
-			conditionFound = true
-			break
+		cond := node.Status.Conditions[i]
+		if cond.Type == nodeConditionContainerdNoDeprecationsLegacy {
+			continue
 		}
+		if cond.Type == nodeConditionContainerdDeprecationsDetected {
+			if cond.Status != status {
+				cond.LastTransitionTime = now
+			}
+			cond.Status = status
+			cond.Reason = reason
+			cond.Message = message
+			conditionFound = true
+			filtered = append(filtered, cond)
+			continue
+		}
+		filtered = append(filtered, cond)
 	}
+	node.Status.Conditions = filtered
 
 	if !conditionFound {
 		node.Status.Conditions = append(node.Status.Conditions, corev1.NodeCondition{
-			Type:               nodeConditionContainerdNoDeprecations,
+			Type:               nodeConditionContainerdDeprecationsDetected,
 			Status:             status,
 			Reason:             reason,
 			Message:            message,
