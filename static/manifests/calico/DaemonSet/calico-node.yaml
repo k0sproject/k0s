@@ -64,11 +64,11 @@ spec:
               value: "10-calico.conflist"
             # The CNI network config to install on each node.
             - name: CNI_NETWORK_CONFIG
-              {{/* Inline the configuration to trigger rolling updates. */ -}}
+              {{/* Inline the configuration to trigger rolling updates. TODO: cniVersion should be 1.0.0 https://github.com/k0sproject/k0s/issues/8847 */ -}}
               value: |
                 {
                   "name": "k8s-pod-network",
-                  "cniVersion": "1.0.0",
+                  "cniVersion": "0.3.1",
                   "plugins": [
                     {
                       "type": "calico",
