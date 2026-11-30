@@ -220,6 +220,18 @@ NVIDIA GPU Operator documentation][install-nvidia-gpu-operator].
 
 [install-nvidia-gpu-operator]: https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html
 
+##### NVIDIA AI Cluster Runtime
+
+NVIDIA AI Cluster Runtime (AICR) provides a training recipe for k0s with H200
+GPUs on Ubuntu 24.04, currently in Preview. See NVIDIA's [k0s H200 setup
+guide](https://docs.nvidia.com/aicr/integrator-guide/k-0-s-h-200-setup) for
+prerequisites, deployment guidance, validation evidence, and known limitations.
+
+The AICR recipe requires a preinstalled NVIDIA driver and manages the
+configuration for k0s's bundled containerd. This differs from the GPU Operator
+example above, which installs the driver through the operator. Follow the AICR
+guide's configuration when using that recipe.
+
 ## Using custom CRI runtimes
 
 **Warning**: You can use your own CRI runtime with k0s (for example, `docker`). However, k0s will not start or manage the runtime, and configuration is solely your responsibility.
