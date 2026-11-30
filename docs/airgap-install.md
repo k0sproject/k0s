@@ -97,7 +97,7 @@ uses Docker:
    docker image save -o image-bundle.tar $(xargs <airgap-images.txt)
    ```
 
-## Placing image bundles on nodes
+## Placing image bundles on worker and controller+worker nodes
 
 ### By hand
 
@@ -165,8 +165,8 @@ spec:
           perm: 0755
 ```
 
-Add the same `files` entry to hosts that combine both roles, such as
-controller+worker hosts of a single node cluster.
+Add the same `files` entry to hosts that also run the worker role, that is
+hosts with `role: single` or `role: controller+worker`.
 
 ## Disable image pulling (optional)
 
