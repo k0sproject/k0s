@@ -20,10 +20,11 @@ data:
 
   # The CNI network configuration to install on each node. The special
   # values in this config will be automatically populated.
+  # TODO: cniVersion should be 1.0.0 https://github.com/k0sproject/k0s/issues/8847
   cni_network_config: |-
     {
       "name": "k8s-pod-network",
-      "cniVersion": "1.0.0",
+      "cniVersion": "0.3.1",
       "plugins": [
         {
           "type": "calico",
