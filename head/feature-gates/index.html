@@ -3129,13 +3129,16 @@ k0s will fail to start</li>
 <p>Once a feature reaches GA status, the feature gate cannot be disabled anymore and it will be
 eventually removed.</p>
 <h2 id="using-feature-gates">Using Feature Gates<a class="headerlink" href="#using-feature-gates" title="Permanent link">#</a></h2>
-<p>Feature gates can be configured using the <code>--feature-gates</code> flag when starting the k0s controllers:</p>
+<p>Feature gates can be configured using the <code>--feature-gates</code> flag when starting k0s controllers
+and workers:</p>
 <div class="highlight"><pre><span></span><code>k0s<span class="w"> </span>controller<span class="w"> </span>--feature-gates<span class="o">=</span><span class="s2">"ExampleFeature=true,AnotherFeature=false"</span>
+k0s<span class="w"> </span>worker<span class="w"> </span>--feature-gates<span class="o">=</span><span class="s2">"ExampleFeature=true"</span>
 </code></pre></div>
-<p>The feature gates configuration must be consistent across all controllers in the cluster.</p>
+<p>The feature gates configuration must be consistent across all controllers in the cluster. Gates
+that affect workers have to be set on each worker that should use them. Controllers running a
+worker (<code>--enable-worker</code> or <code>--single</code>) apply their feature gates to that worker as well.</p>
 <p><strong>Important notes:</strong></p>
 <ul>
-<li>Currently feature gates apply only to the controllers. They may be added to workers in future releases</li>
 <li>Setting a GA feature gate to false will cause k0s startup to fail</li>
 <li>Unknown feature gates will cause k0s start up to fail</li>
 <li>Feature gates use case-sensitive CamelCase names</li>
