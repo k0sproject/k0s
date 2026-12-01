@@ -1705,6 +1705,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#bgp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BGP
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#full-example-using-k0sctl" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1754,6 +1765,17 @@
     <span class="md-ellipsis">
       
         Troubleshooting the user space reverse proxy load balancer
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#troubleshooting-bgp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Troubleshooting BGP
       
     </span>
   </a>
@@ -3365,6 +3387,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#bgp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BGP
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#full-example-using-k0sctl" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3414,6 +3447,17 @@
     <span class="md-ellipsis">
       
         Troubleshooting the user space reverse proxy load balancer
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#troubleshooting-bgp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Troubleshooting BGP
       
     </span>
   </a>
@@ -3488,10 +3532,10 @@ For internal traffic (nodes to control plane) k0s provides <a href="../nllb/">NL
 recommended to use both together if you don't have an external load balancer.</p>
 <p>Load balancing means that an IP address will forward the traffic to every control plane node, Virtual IPs mean that
 this IP address will be present on at least one node at a time.</p>
-<p>CPLB relies on <a href="https://www.keepalived.org">keepalived</a> for highly available VIPs. Internally, Keepalived uses the
-<a href="https://datatracker.ietf.org/doc/html/rfc3768">VRRP protocol</a>. Load Balancing can be done through either userspace
-reverse proxy implemented in k0s (recommended for simplicity), or it can use Keepalived's virtual servers feature,
-which ultimately relies on IPVS.</p>
+<p>By default, CPLB relies on <a href="https://www.keepalived.org">keepalived</a> for highly available VIPs. Internally, Keepalived
+uses the <a href="https://datatracker.ietf.org/doc/html/rfc3768">VRRP protocol</a>. Load Balancing can be done through either
+userspace reverse proxy implemented in k0s (recommended for simplicity), or it can use Keepalived's virtual servers
+feature, which ultimately relies on IPVS. The <a href="#bgp">BGP</a> type uses BGP routers instead.</p>
 <h2 id="compatibility">Compatibility<a class="headerlink" href="#compatibility" title="Permanent link">#</a></h2>
 <p>CPLB depends on multiple technologies to work together as a whole, making it difficult to work on every single scenario.</p>
 <h3 id="single-node">Single node<a class="headerlink" href="#single-node" title="Permanent link">#</a></h3>
@@ -3621,6 +3665,62 @@ which in some rare circumstances can provoke temporary routing loops.</li>
 <span class="w">        </span><span class="nt">virtualServers</span><span class="p">:</span>
 <span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">ipAddress</span><span class="p">:</span><span class="w"> </span><span class="s">"&lt;VIP</span><span class="nv"> </span><span class="s">address</span><span class="nv"> </span><span class="s">without</span><span class="nv"> </span><span class="s">netmask&gt;"</span><span class="w"> </span><span class="c1"># for instance 172.16.0.100</span>
 </code></pre></div>
+<h2 id="bgp">BGP<a class="headerlink" href="#bgp" title="Permanent link">#</a></h2>
+<p>With <code>type: BGP</code>, k0s doesn't use keepalived or layer 2. Every controller adds the VIPs to its loopback interface
+and advertises them as host routes to BGP routers while its local API server is ready, and the routers spread the
+traffic over all of them with ECMP. This allows controllers in different layer 2 segments, for instance in
+different racks. It requires the <code>ControlPlaneLoadBalancingBGP</code> <a href="../feature-gates/">feature gate</a> on all
+controllers.</p>
+<ul>
+<li>Each VIP is a <code>/32</code> or <code>/128</code> outside of the controllers' subnets, k0s refuses to start otherwise.</li>
+<li>A controller withdraws its routes after three consecutive failed <code>/readyz</code> checks of its API server, and right away
+  when it stops gracefully. For crashed or unreachable controllers, the hold time or BFD applies.</li>
+<li>There's no userspace proxy or iptables rule, and <code>spec.api.onlyBindToAddress</code> isn't supported.</li>
+<li>The controllers initiate the BGP sessions and never accept them. BFD needs directly connected peers and UDP port
+  3784 open on the controllers.</li>
+</ul>
+<p>Setting <code>spec.api.externalAddress</code> to a VIP makes it the address of the control plane for clients, join tokens,
+kubelets and konnectivity agents:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">api</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">externalAddress</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">&lt;VIP address&gt;</span><span class="w"> </span><span class="c1"># for instance 10.200.0.10</span>
+<span class="w">  </span><span class="nt">network</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">controlPlaneLoadBalancing</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">      </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">BGP</span>
+<span class="w">      </span><span class="nt">bgp</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">virtualIPs</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"&lt;VIP</span><span class="nv"> </span><span class="s">address&gt;/32"</span><span class="p p-Indicator">]</span>
+<span class="w">        </span><span class="nt">as</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">65000</span>
+<span class="w">        </span><span class="nt">peers</span><span class="p">:</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">&lt;router address&gt;</span>
+<span class="w">          </span><span class="nt">as</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">65000</span>
+<span class="w">          </span><span class="nt">bfd</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{}</span>
+</code></pre></div>
+<p>For this, the routers must hash on the transport layer and must not send ICMP redirects for the VIP (for instance
+<code>net.ipv4.fib_multipath_hash_policy=1</code>, <code>net.ipv6.fib_multipath_hash_policy=1</code> and
+<code>net.ipv4.conf.all.send_redirects=0</code> on Linux), as each konnectivity agent needs connections to all controllers
+through the VIP. Workers and joining controllers need a route to the VIP through the routers, as the controllers
+don't install the routes they receive.</p>
+<p>The router ID defaults to <code>spec.api.address</code>. If that's not an IPv4 address, set <code>routerID</code> to a unique IPv4
+address on each controller. The peers can be in the same AS as the controllers (iBGP) or in another one (eBGP). In
+the FRR example below, <code>router bgp</code> is the AS of the routers and <code>remote-as</code> the AS of the controllers. The routers
+need multipath for the VIP routes:</p>
+<div class="highlight"><pre><span></span><code>router bgp 65000
+ no bgp ebgp-requires-policy
+ bgp bestpath as-path multipath-relax
+ neighbor controllers peer-group
+ neighbor controllers remote-as 65000
+ neighbor controllers passive
+ neighbor controllers bfd
+ neighbor &lt;controller address&gt; peer-group controllers
+ address-family ipv4 unicast
+  neighbor controllers activate
+  maximum-paths 8
+  maximum-paths ibgp 8
+ exit-address-family
+</code></pre></div>
+<p>With BFD, enable <code>bfdd</code> in FRR. FRR doesn't bring up BFD for <code>bgp listen range</code> neighbors, so list the controllers
+as neighbors.</p>
 <h2 id="full-example-using-k0sctl">Full example using <code>k0sctl</code><a class="headerlink" href="#full-example-using-k0sctl" title="Permanent link">#</a></h2>
 <p>The following example shows a full <code>k0sctl</code> configuration file featuring three
 controllers and three workers with control plane load balancing enabled.</p>
@@ -3930,6 +4030,15 @@ iptables rule. If the VIP isn't in the IP family of the controller address, the 
 </code></pre></div>
 <p>Note: You can't query the port 6444 on the localhost address, there is an iptables conflict. You are expected to
 be able to reach the port 6443 on any address and the port 6444 on any address except localhost.</p>
+<h3 id="troubleshooting-bgp">Troubleshooting BGP<a class="headerlink" href="#troubleshooting-bgp" title="Permanent link">#</a></h3>
+<p>The VIPs are on the loopback interface of every controller that advertises them:</p>
+<div class="highlight"><pre><span></span><code><span class="gp">controller0:/# </span>ip<span class="w"> </span>-o<span class="w"> </span>addr<span class="w"> </span>show<span class="w"> </span>dev<span class="w"> </span>lo<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span><span class="m">10</span>.200.0.10
+<span class="go">1: lo    inet 10.200.0.10/32 scope global deprecated lo\       valid_lft forever preferred_lft 0sec</span>
+</code></pre></div>
+<p>k0s logs the BGP sessions with <code>component=cplb-bgp</code>. On the router, each advertising controller should be a next
+hop of the VIP route, for instance with FRR:</p>
+<div class="highlight"><pre><span></span><code><span class="go">router# show ip route 10.200.0.10/32</span>
+</code></pre></div>
 <h3 id="troubleshooting-keepalived-virtual-servers">Troubleshooting Keepalived Virtual Servers<a class="headerlink" href="#troubleshooting-keepalived-virtual-servers" title="Permanent link">#</a></h3>
 <p>You can verify the Keepalived logs and configuration file using the steps described in the section
 <a href="#troubleshooting-virtual-ips">troubleshooting virtual IPs</a> above.</p>

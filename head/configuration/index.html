@@ -4054,11 +4054,15 @@ for node-local load balancing.</p>
 </tr>
 <tr>
 <td><code>type</code></td>
-<td>The type of the control plane load balancer to deploy on controller nodes. Currently, the only supported type is <code>Keepalived</code>.</td>
+<td>The type of the control plane load balancer to deploy on controller nodes, <code>Keepalived</code> or <code>BGP</code>. Default: <code>Keepalived</code>.</td>
 </tr>
 <tr>
 <td><code>keepalived</code></td>
-<td>Contains the keepalived configuration.</td>
+<td>Contains the keepalived configuration, can't be combined with <code>type: BGP</code>.</td>
+</tr>
+<tr>
+<td><code>bgp</code></td>
+<td>Contains the <a href="../cplb/#bgp">BGP</a> configuration, required with <code>type: BGP</code> and forbidden otherwise.</td>
 </tr>
 </tbody>
 </table>
@@ -4171,6 +4175,84 @@ for node-local load balancing.</p>
 <tr>
 <td><code>persistenceTimeoutSeconds</code></td>
 <td>Timeout for persistent connections in seconds. Must be in the range of 1-2678400 (31 days). If not specified, defaults to 360 (6 minutes).</td>
+</tr>
+</tbody>
+</table>
+<h5 id="specnetworkcontrolplaneloadbalancingbgp"><code>spec.network.controlPlaneLoadBalancing.bgp</code><a class="headerlink" href="#specnetworkcontrolplaneloadbalancingbgp" title="Permanent link">#</a></h5>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>virtualIPs</code></td>
+<td>The VIPs as <code>/32</code> or <code>/128</code> prefixes, each needs a peer of the same IP family.</td>
+</tr>
+<tr>
+<td><code>as</code></td>
+<td>The autonomous system number of the controllers.</td>
+</tr>
+<tr>
+<td><code>routerID</code></td>
+<td>The BGP router ID, an IPv4 address. Default: <code>spec.api.address</code> if that's an IPv4 address.</td>
+</tr>
+<tr>
+<td><code>sourceIP</code></td>
+<td>The local address of the BGP sessions.</td>
+</tr>
+<tr>
+<td><code>sourceInterface</code></td>
+<td>The interface the BGP sessions are bound to, can't be combined with <code>sourceIP</code>.</td>
+</tr>
+<tr>
+<td><code>holdTimeSeconds</code></td>
+<td>The BGP hold time, at least <code>3</code>. Default: <code>90</code>.</td>
+</tr>
+<tr>
+<td><code>keepaliveIntervalSeconds</code></td>
+<td>The BGP keepalive interval, shorter than the hold time. Default: <code>30</code>.</td>
+</tr>
+<tr>
+<td><code>peers</code></td>
+<td>The BGP peers, at least one.</td>
+</tr>
+</tbody>
+</table>
+<h5 id="specnetworkcontrolplaneloadbalancingbgppeers"><code>spec.network.controlPlaneLoadBalancing.bgp.peers</code><a class="headerlink" href="#specnetworkcontrolplaneloadbalancingbgppeers" title="Permanent link">#</a></h5>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>address</code></td>
+<td>The IP address of the peer, not a link-local one.</td>
+</tr>
+<tr>
+<td><code>as</code></td>
+<td>The autonomous system number of the peer, the same as the controllers' for iBGP.</td>
+</tr>
+<tr>
+<td><code>port</code></td>
+<td>The BGP port of the peer. Default: <code>179</code>.</td>
+</tr>
+<tr>
+<td><code>password</code></td>
+<td>The TCP MD5 password of the session.</td>
+</tr>
+<tr>
+<td><code>multihop</code></td>
+<td>Allows an eBGP peer to be more than one hop away. Default: <code>false</code>.</td>
+</tr>
+<tr>
+<td><code>bfd</code></td>
+<td>Enables BFD, <code>{}</code> uses the defaults <code>minimumReceiveMilliseconds: 300</code>, <code>minimumTransmitMilliseconds: 300</code> and <code>multiplier: 3</code>. Needs a directly connected peer, can't be combined with <code>multihop</code>.</td>
 </tr>
 </tbody>
 </table>
