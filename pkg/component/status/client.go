@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"time"
 
 	"github.com/k0sproject/k0s/pkg/apis/k0s/v1beta1"
 	"github.com/k0sproject/k0s/pkg/component/prober"
@@ -66,8 +67,13 @@ func GetComponentStatus(socketPath string, maxCount int) (*prober.State, error) 
 	return status, nil
 }
 
+// statusRequestTimeout is the deadline for a status socket read. The handler
+// uses the request context, so this client timeout is what cancels a stuck read.
+const statusRequestTimeout = 5 * time.Second
+
 func doStatusHTTPRequest(socketPath string, path string, tgt any) error {
 	httpc := &http.Client{
+		Timeout: statusRequestTimeout,
 		Transport: &http.Transport{
 			DisableKeepAlives: true,
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {

@@ -42,8 +42,6 @@ type Status struct {
 
 var _ manager.Component = (*Status)(nil)
 
-const statusCheckTimeout = 5 * time.Second
-
 func (s *Status) ClusterConfigReconciler() manager.Component {
 	return &clusterConfigUpdater{status: s}
 }
@@ -136,9 +134,6 @@ func (sh *statusHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (sh *statusHandler) getCurrentStatus(ctx context.Context) K0sStatus {
-	ctx, cancel := context.WithTimeout(ctx, statusCheckTimeout)
-	defer cancel()
-
 	status := sh.Status.StatusInformation
 	var wg sync.WaitGroup
 	if status.Workloads {
