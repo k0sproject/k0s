@@ -265,7 +265,7 @@ func sysOpenFlags(flags int, mode os.FileMode) (int, uint32, error) {
 	if mode != (mode & mask) {
 		return 0, 0, errors.New("invalid mode bits")
 	}
-	if mode != 0 && flags|os.O_CREATE == 0 {
+	if mode != 0 && flags&os.O_CREATE == 0 {
 		return 0, 0, errors.New("mode may only be used when creating")
 	}
 
