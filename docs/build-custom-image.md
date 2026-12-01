@@ -18,6 +18,9 @@ directory layout locally.
 ## Prerequisites
 
 - A checkout of the k0s repository, with your changes applied.
+- A Linux build host with the same architecture as the image you build. The
+  steps below run the built `./k0s` binary on the host, so macOS and Windows
+  hosts are not supported.
 - Git, GNU Make, and a POSIX shell.
 - Docker with BuildKit and a running Linux Docker daemon.
 - Network access to download build images, dependencies, and Alpine packages.
@@ -75,6 +78,7 @@ IMAGE="k0s-custom:${IMAGE_TAG}"
 
 docker build --platform "$PLATFORM" \
   --build-arg ALPINE_IMAGE="$ALPINE_IMAGE" \
+  --load \
   --tag "$IMAGE" .
 ```
 
@@ -85,8 +89,11 @@ that supports your target platform. The Dockerfile installs `iptables` and
 
 BuildKit supplies `TARGETARCH` from `--platform`. The final `.` uses the
 repository root as the build context, containing both `docker-entrypoint.sh`
-and the staged binary. This command builds one architecture and tags the image
-locally; it does not push it to a registry.
+and the staged binary. `--load` writes the finished image into the local
+Docker engine. The default builder already does this. A `docker-container`
+buildx builder keeps the image in the build cache, and the `docker run`
+checks below fail without `--load`. This command builds one architecture. It
+does not push the image to a registry.
 
 Docker tags cannot contain `+`. The command above replaces the `+` in the k0s
 version with `-` and adds `-custom` to distinguish the local image. This does
