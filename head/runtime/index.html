@@ -3340,6 +3340,15 @@ helm<span class="w"> </span>install<span class="w"> </span>nvidia-gpu-operator<s
 <p>With this Helm chart values, NVIDIA GPU operator will deploy both driver and toolkit to the GPU nodes and additionally will configure containerd with NVIDIA specific runtime.</p>
 <p><strong>Note</strong>: Detailed installation instructions can be found in the <a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/getting-started.html">official
 NVIDIA GPU Operator documentation</a>.</p>
+<h5 id="nvidia-ai-cluster-runtime">NVIDIA AI Cluster Runtime<a class="headerlink" href="#nvidia-ai-cluster-runtime" title="Permanent link">#</a></h5>
+<p>NVIDIA AI Cluster Runtime (AICR) provides a training recipe for k0s with H200
+GPUs on Ubuntu 24.04, currently in Preview. See NVIDIA's <a href="https://docs.nvidia.com/aicr/integrator-guide/k-0-s-h-200-setup">k0s H200 setup
+guide</a> for
+prerequisites, deployment guidance, validation evidence, and known limitations.</p>
+<p>The AICR recipe requires a preinstalled NVIDIA driver and manages the
+configuration for k0s's bundled containerd. This differs from the GPU Operator
+example above, which installs the driver through the operator. Follow the AICR
+guide's configuration when using that recipe.</p>
 <h2 id="using-custom-cri-runtimes">Using custom CRI runtimes<a class="headerlink" href="#using-custom-cri-runtimes" title="Permanent link">#</a></h2>
 <p><strong>Warning</strong>: You can use your own CRI runtime with k0s (for example, <code>docker</code>). However, k0s will not start or manage the runtime, and configuration is solely your responsibility.</p>
 <p>Use the option <code>--cri-socket</code> to run a k0s worker with a custom CRI runtime. The option takes input in the form of <code>&lt;type&gt;:&lt;url&gt;</code> (the only supported type is <code>remote</code>).</p>
