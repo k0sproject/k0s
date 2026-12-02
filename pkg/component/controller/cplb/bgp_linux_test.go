@@ -98,24 +98,38 @@ func TestBGPServer(t *testing.T) {
 			assert.Eventually(t, func() bool { return len(nextHops()) == 0 }, 10*time.Second, 100*time.Millisecond,
 				"the peer should drop the withdrawn route")
 
-			received, err := hostRoute(netip.MustParseAddr("198.51.100.10"))
+			peerRouteAddr := netip.AddrFrom4([...]byte{198, 51, 100, 10})
+			received, err := hostRoute(peerRouteAddr)
 			require.NoError(t, err)
 			received.Attrs[1], err = bgp.NewPathAttributeNextHop(netip.MustParseAddr("127.0.0.1"))
 			require.NoError(t, err)
 			_, err = peer.AddPath(apiutil.AddPathRequest{Paths: []*apiutil.Path{received}})
 			require.NoError(t, err)
-			hasRoute := func(table api.TableType, name string) func() bool {
-				return func() bool {
-					var found bool
-					assert.NoError(t, b.server.ListPath(apiutil.ListPathRequest{TableType: table, Name: name, Family: bgp.RF_IPv4_UC},
-						func(prefix bgp.NLRI, _ []*apiutil.Path) { found = found || prefix.String() == "198.51.100.10/32" }))
-					return found
+
+			hasRoute := func(table api.TableType, name string) (found bool) {
+				require.NoError(t, b.server.ListPath(apiutil.ListPathRequest{TableType: table, Name: name, Family: bgp.RF_IPv4_UC},
+					func(prefix bgp.NLRI, _ []*apiutil.Path) {
+						if !found {
+							ipp, ok := prefix.(*bgp.IPAddrPrefix)
+							found = ok && ipp.Prefix.IsSingleIP() && ipp.Prefix.Addr() == peerRouteAddr
+						}
+					}))
+				return
+			}
+			t.Log("Waiting for the controller to receive the peer's route, giving up after roughly ten seconds")
+			for i := 0; !hasRoute(api.TableType_TABLE_TYPE_ADJ_IN, "127.0.0.1"); i++ {
+				if i == 100 {
+					require.Fail(t, "The controller didn't receive the peer's route in time")
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			t.Log("Checking for roughly three seconds that the controller rejects the peer's route")
+			for range 30 {
+				time.Sleep(100 * time.Millisecond)
+				if hasRoute(api.TableType_TABLE_TYPE_GLOBAL, "") {
+					require.Fail(t, "The controller didn't reject the peer's route")
 				}
 			}
-			assert.Eventually(t, hasRoute(api.TableType_TABLE_TYPE_ADJ_IN, "127.0.0.1"), 10*time.Second, 100*time.Millisecond,
-				"the controller should receive the peer's route")
-			assert.Never(t, hasRoute(api.TableType_TABLE_TYPE_GLOBAL, ""), 3*time.Second, 100*time.Millisecond,
-				"routes received from peers should be rejected")
 		})
 	}
 }
