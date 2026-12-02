@@ -140,7 +140,7 @@ func TestFeatureGatesFlag(t *testing.T) {
 			args := append([]string{"--feature-gates=IPv6SingleStack=true"}, test.args...)
 			require.NoError(t, flags.Parse(args))
 			assert.Equal(t, test.mode, controllerOpts.Mode())
-			assert.Equal(t, "IPv6SingleStack=true", controllerOpts.FeatureGates.String())
+			assert.Equal(t, "ControlPlaneLoadBalancingBGP=false,IPv6SingleStack=true", controllerOpts.FeatureGates.String())
 			assert.True(t, featuregate.IsEnabled(featuregate.IPv6SingleStack))
 		})
 	}
