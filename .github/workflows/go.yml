@@ -100,6 +100,7 @@ jobs:
 
   build-k0s:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - target-os: linux
