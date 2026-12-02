@@ -783,7 +783,6 @@ func makeKubeletConfig(t *testing.T, mods ...func(*kubeletConfig)) string {
 		},
 		ClusterDNS:         []string{"99.99.99.10"},
 		ClusterDomain:      "test.local",
-		EventRecordQPS:     new(int32(0)),
 		FailSwapOn:         new(false),
 		KubeletCgroups:     "/system.slice/containerd.service",
 		KubeReservedCgroup: "system.slice",
