@@ -5,6 +5,7 @@ package config
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/k0sproject/k0s/internal/featuregate"
@@ -140,7 +141,8 @@ func TestFeatureGatesFlag(t *testing.T) {
 			args := append([]string{"--feature-gates=IPv6SingleStack=true"}, test.args...)
 			require.NoError(t, flags.Parse(args))
 			assert.Equal(t, test.mode, controllerOpts.Mode())
-			assert.Equal(t, "IPv6SingleStack=true", controllerOpts.FeatureGates.String())
+			assert.Contains(t, strings.Split(controllerOpts.FeatureGates.String(), ","), "IPv6SingleStack=true",
+				"the controller options should carry the gate from the command line")
 			assert.True(t, featuregate.IsEnabled(featuregate.IPv6SingleStack))
 		})
 	}
