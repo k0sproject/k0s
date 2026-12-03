@@ -86,7 +86,7 @@ const (
 	CoreDNSImage                          = "quay.io/k0sproject/coredns"
 	CoreDNSImageVersion                   = "1.14.7-k0s.1"
 	EnvoyProxyImage                       = "quay.io/k0sproject/envoy-distroless"
-	EnvoyProxyImageVersion                = "v1.37.7"
+	EnvoyProxyImageVersion                = "v1.37.11"
 	CalicoCNIImage                        = "quay.io/k0sproject/calico-cni"
 	CalicoCNIImageVersion                 = "v3.31.7-1"
 	CalicoCNIWindowsImage                 = "docker.io/calico/cni-windows"
