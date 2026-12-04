@@ -13,7 +13,7 @@
   ],
   "baseBranchPatterns": [
     "main",
-    "/^release-1\\.3[4-6]$/"
+    "/^release-1\\.3[5-6]$/"
   ],
   "prTitleStrict": true,
   "commitMessageAction": "Bump",
@@ -432,77 +432,6 @@
         "quay.io/k0sproject/envoy-distroless"
       ],
       "allowedVersions": "<=1.37"
-    },
-    {
-      "description": "Bump Alpine for release-1.34",
-      "enabled": true,
-      "matchBaseBranches": [
-        "release-1.34"
-      ],
-      "matchDepNames": [
-        "docker.io/library/alpine"
-      ],
-      "allowedVersions": "<=3.22"
-    },
-    {
-      "description": "Bump Calico for release-1.34",
-      "enabled": true,
-      "matchBaseBranches": [
-        "release-1.34"
-      ],
-      "matchDepNames": [
-        "docker.io/calico/*",
-        "quay.io/k0sproject/calico-*",
-        "projectcalico/calico"
-      ],
-      "allowedVersions": "/^v?3\\.29\\./"
-    },
-    {
-      "description": "Bump Envoy for release-1.34",
-      "enabled": true,
-      "matchBaseBranches": [
-        "release-1.34"
-      ],
-      "matchDepNames": [
-        "quay.io/k0sproject/envoy-distroless"
-      ],
-      "allowedVersions": "<=1.34"
-    },
-    {
-      "description": "Bump Kubernetes for release-1.34",
-      "enabled": true,
-      "matchBaseBranches": [
-        "release-1.34"
-      ],
-      "matchPackageNames": [
-        "k8s.io/**",
-        "**/kubernetes",
-        "**/kube-proxy"
-      ],
-      "allowedVersions": "/^v?[01]\\.34\\./"
-    },
-    {
-      "description": "Bump konnectivity for release-1.34",
-      "enabled": true,
-      "matchBaseBranches": [
-        "release-1.34"
-      ],
-      "matchDepNames": [
-        "**/apiserver-network-proxy*",
-        "sigs.k8s.io/apiserver-network-proxy/*"
-      ],
-      "allowedVersions": "/^v?0\\.33\\./"
-    },
-    {
-      "description": "Bump runc for release-1.34",
-      "enabled": true,
-      "matchBaseBranches": [
-        "release-1.34"
-      ],
-      "matchDepNames": [
-        "opencontainers/runc"
-      ],
-      "allowedVersions": "<=1.3"
     },
     {
       "description": "Disallow Kubernetes digest bumps for release branches",
