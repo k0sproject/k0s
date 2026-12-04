@@ -1,4 +1,4 @@
-sonobuoy_image = docker.io/sonobuoy/sonobuoy:v0.57.5@sha256:7a65a613a53017dfbe674f61890f8f5b16b4a8085286f625eeb42b6ae64c48b8
+sonobuoy_image = docker.io/sonobuoy/sonobuoy:v0.57.6@sha256:e98e6d3d276d0db48c124e798aa61157c6d404cd9142333033b7f659c1cdd146
 sonobuoy_version = $(patsubst v%,%,$(lastword $(subst :, ,$(firstword $(subst @, ,$(sonobuoy_image))))))
 
 # renovate: datasource=github-releases depName=helm/helm
