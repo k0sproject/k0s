@@ -176,10 +176,21 @@
       "enabled": true,
       "matchPackageNames": [
         "containerd/containerd",
-        "/^github.com\\/containerd\\/containerd(\\/v[0-9]+)?$/"
+        "/^github.com\\/containerd\\/containerd(\\/v[0-9]+|\\/api)?$/"
       ],
       "groupName": "containerd",
       "groupSlug": "containerd"
+    },
+    {
+      "description": "Separate containerd patch and minor bumps for the main branch",
+      "matchBaseBranches": [
+        "main"
+      ],
+      "matchPackageNames": [
+        "containerd/containerd",
+        "/^github.com\\/containerd\\/containerd(\\/v[0-9]+|\\/api)?$/"
+      ],
+      "separateMinorPatch": true
     },
     {
       "description": "Ignore indirect containerd v1 gomod bumps",
