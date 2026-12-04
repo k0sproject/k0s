@@ -100,7 +100,7 @@ const (
 	KubeRouterCNIImage                    = "quay.io/k0sproject/kube-router"
 	KubeRouterCNIImageVersion             = "v2.12.0-iptables1.8.13-k0s.0"
 	KubeRouterCNIInstallerImage           = "quay.io/k0sproject/cni-node"
-	KubeRouterCNIInstallerImageVersion    = "v1.9.1-k0s.2"
+	KubeRouterCNIInstallerImageVersion    = "v1.10.0-k0s.0"
 
 	/* Controller component names */
 
