@@ -416,7 +416,7 @@ func (as *AddonsSuite) testMTLSAuth() {
 		"-e", "REGISTRY_HTTP_TLS_CERTIFICATE=/tls/tls.crt",
 		"-e", "REGISTRY_HTTP_TLS_KEY=/tls/tls.key",
 		"-e", `REGISTRY_HTTP_TLS_CLIENTCAS=["/tls/client-ca.crt"]`,
-		"docker.io/library/registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c",
+		"docker.io/library/registry:3.1.3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469",
 	).CombinedOutput()
 	as.T().Cleanup(func() {
 		if out, err := exec.Command("docker", "rm", "-f", mtlsRegistryNodeName).CombinedOutput(); err != nil {
