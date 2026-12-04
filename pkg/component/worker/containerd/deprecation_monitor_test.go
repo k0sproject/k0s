@@ -4,7 +4,6 @@
 package containerd
 
 import (
-	"context"
 	"testing"
 
 	"github.com/sirupsen/logrus"
@@ -35,7 +34,7 @@ func TestDeprecationMonitorUpdateNodeConditionPolarity(t *testing.T) {
 		nodeName: apitypes.NodeName(nodeName),
 		log:      logrus.NewEntry(logrus.New()),
 	}
-	ctx := context.Background()
+	ctx := t.Context()
 
 	require.NoError(t, monitor.updateNodeCondition(ctx, client, false))
 
