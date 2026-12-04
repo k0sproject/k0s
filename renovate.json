@@ -394,6 +394,17 @@
       "allowedVersions": "/^v?0\\.36\\./"
     },
     {
+      "description": "Bump kube-router for release-1.36",
+      "enabled": true,
+      "matchBaseBranches": [
+        "release-1.36"
+      ],
+      "matchDepNames": [
+        "quay.io/k0sproject/kube-router"
+      ],
+      "allowedVersions": "/^v?2\\.10\\./"
+    },
+    {
       "description": "Bump runc for release-1.36",
       "enabled": true,
       "matchBaseBranches": [
@@ -476,6 +487,17 @@
         "sigs.k8s.io/apiserver-network-proxy/*"
       ],
       "allowedVersions": "/^v?0\\.34\\./"
+    },
+    {
+      "description": "Bump kube-router for release-1.35",
+      "enabled": true,
+      "matchBaseBranches": [
+        "release-1.35"
+      ],
+      "matchDepNames": [
+        "quay.io/k0sproject/kube-router"
+      ],
+      "allowedVersions": "/^v?2\\.7\\./"
     },
     {
       "description": "Bump Envoy for release-1.35",
