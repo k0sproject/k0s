@@ -50,6 +50,7 @@ updates:
       - dependency-name: go.etcd.io/etcd/v3
 
       # runc/containerd
+      - dependency-name: github.com/containerd/containerd/api
       - dependency-name: github.com/containerd/containerd/v2
       - dependency-name: github.com/opencontainers/runc
 
@@ -57,7 +58,7 @@ updates:
       - dependency-name: github.com/vmware-tanzu/sonobuoy
 
       # Helm
-      - dependency-name: helm.sh/helm/v3
+      - dependency-name: helm.sh/helm/v4
 
   - package-ecosystem: github-actions
     directory: /
