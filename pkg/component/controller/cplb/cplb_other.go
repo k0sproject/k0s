@@ -25,6 +25,9 @@ type Keepalived struct {
 	APIPort         int
 	KubeConfigPath  string
 	Address         string
+
+	KonnectivityAgentPort int
+	K0sAPIPort            int
 }
 
 func (k *Keepalived) Init(context.Context) error {
