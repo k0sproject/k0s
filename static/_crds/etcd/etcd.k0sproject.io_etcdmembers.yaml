@@ -24,6 +24,9 @@ spec:
     - jsonPath: .status.conditions[?(@.type=="Joined")].status
       name: Joined
       type: string
+    - jsonPath: .statis.isLeader
+      name: Leader
+      type: string
     - jsonPath: .status.reconcileStatus
       name: Reconcile Status
       type: string
@@ -89,6 +92,10 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              isLeader:
+                description: IsLeader stores whether etcd member is the etcd leader
+                  in the cluster.
+                type: boolean
               memberID:
                 description: |-
                   MemberID is the unique identifier of the etcd member.
@@ -104,6 +111,7 @@ spec:
                 description: ReconcileStatus is the last status of the reconcile process
                 type: string
             required:
+            - isLeader
             - memberID
             - peerAddress
             type: object
