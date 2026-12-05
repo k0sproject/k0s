@@ -146,6 +146,7 @@
         "cilium/ebpf",
         "euank/go-kmsg-parser",
         "kubernetes/system-validators",
+        "tigera/operator",
         "torvalds/linux"
       ]
     },
