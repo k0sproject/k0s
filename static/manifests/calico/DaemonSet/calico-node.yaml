@@ -1,5 +1,5 @@
 ---
-# Source: https://github.com/projectcalico/calico/blob/v3.32.2/charts/calico/templates/calico-node.yaml
+# Source: https://github.com/projectcalico/calico/blob/v3.32.4/charts/calico/templates/calico-node.yaml
 # This manifest installs the calico-node container, as well
 # as the CNI plugins and network config on
 # each master and worker node in a Kubernetes cluster.
@@ -40,6 +40,9 @@ spec:
         - effect: NoExecute
           operator: Exists
       serviceAccountName: calico-node
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       # Minimize downtime during a rolling upgrade or deletion; tell Kubernetes to do a "force
       # deletion": https://kubernetes.io/docs/concepts/workloads/pods/pod/#termination-of-pods.
       terminationGracePeriodSeconds: 0
@@ -135,7 +138,7 @@ spec:
         # networking to allow communication with the API Server. Calico-node initialization is executed
         # in best effort fashion, i.e. no failure for errors, to not disrupt pod creation in iptables mode.
         - name: "ebpf-bootstrap"
-          image: docker.io/calico/node:v3.32.2
+          image: docker.io/calico/node:v3.32.4
           imagePullPolicy: IfNotPresent
           command: ["calico-node", "-init", "-best-effort"]
           volumeMounts:
@@ -347,13 +350,6 @@ spec:
             # parent directory.
             - name: bpffs
               mountPath: /sys/fs/bpf
-            # Felix reads /sys/kernel/security/lockdown to detect kernel
-            # lockdown=confidentiality; under it, ftrace is disabled and Felix
-            # loads trace-printk-free BPF program variants. securityfs is a
-            # separate filesystem from /sys/fs, so it needs its own mount.
-            - name: sys-kernel-security
-              mountPath: /sys/kernel/security
-              readOnly: true
             */ -}}
             - name: cni-log-dir
               mountPath: /var/log/calico/cni
@@ -384,12 +380,6 @@ spec:
           hostPath:
             path: /sys/fs/bpf
             type: Directory
-        # securityfs, read by Felix to detect kernel lockdown=confidentiality.
-        # No type set (like nodeproc below) so nodes without securityfs still
-        # start; Felix treats an unreadable lockdown file as "not locked down".
-        - name: sys-kernel-security
-          hostPath:
-            path: /sys/kernel/security
         # mount /proc at /nodeproc to be used by ebpf-bootstrap initContainer to mount root cgroup2 fs.
         - name: nodeproc
           hostPath:
