@@ -44,15 +44,15 @@ func (s *ContainerdDeprecationsSuite) TestContainerdDeprecationMonitor() {
 		for _, cond := range node.Status.Conditions {
 			s.T().Logf("Condition: Type=%s, Status=%s, Reason=%s, Message=%s",
 				cond.Type, cond.Status, cond.Reason, cond.Message)
-			if cond.Type == "ContainerdHasNoDeprecations" {
+			if cond.Type == "ContainerdDeprecationsDetected" {
 				foundCondition = true
-				return cond.Status == corev1.ConditionTrue
+				return cond.Status == corev1.ConditionFalse
 			}
 		}
 		return false
-	}, 10*time.Minute, 10*time.Second, "Expected ContainerdHasNoDeprecations to be False")
+	}, 10*time.Minute, 10*time.Second, "Expected ContainerdDeprecationsDetected to be False when no deprecations are reported")
 
-	s.Require().True(foundCondition, "ContainerdHasNoDeprecations condition was never created")
+	s.Require().True(foundCondition, "ContainerdDeprecationsDetected condition was never created")
 
 	/* Containerd only has one deprecated option which is enabled CDI. Unfortunately
 	 * if it's explicitly disabled there is no deprecation warning because containerd
