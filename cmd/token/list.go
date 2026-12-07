@@ -8,8 +8,8 @@ import (
 	"io"
 	"text/tabwriter"
 
+	"github.com/k0sproject/k0s/internal/token"
 	"github.com/k0sproject/k0s/pkg/config"
-	"github.com/k0sproject/k0s/pkg/token"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/cli-runtime/pkg/printers"

@@ -7,7 +7,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/k0sproject/k0s/pkg/token"
+	"github.com/k0sproject/k0s/internal/token"
 	"github.com/stretchr/testify/assert"
 )
 
