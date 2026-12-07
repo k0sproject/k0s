@@ -14,8 +14,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/k0sproject/k0s/internal/applier"
 	kubeutil "github.com/k0sproject/k0s/internal/testutil"
-	"github.com/k0sproject/k0s/pkg/applier"
 )
 
 func TestApplierAppliesAllManifestsInADirectory(t *testing.T) {

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/k0sproject/k0s/internal/applier"
 	"github.com/k0sproject/k0s/internal/pkg/patches"
 	"github.com/k0sproject/k0s/pkg/apis/k0s/v1beta1"
-	"github.com/k0sproject/k0s/pkg/applier"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
