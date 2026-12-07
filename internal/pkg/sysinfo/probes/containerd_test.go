@@ -71,7 +71,7 @@ func TestRequireContainerdV2ConfigSnippets(t *testing.T) {
 version = 3
 
 [plugins."io.containerd.cri.v1.runtime"]
-  sandbox_image = "registry.k8s.io/pause:3.10"
+  sandbox_image = "the-pause-image"
 `)
 
 		p := probes.NewRootProbes()
@@ -107,7 +107,7 @@ version = 4
 		dir := t.TempDir()
 		writeFile(t, dir, "noversion.toml", `
 [plugins."io.containerd.cri.v1.runtime"]
-  sandbox_image = "registry.k8s.io/pause:3.10"
+  sandbox_image = "the-pause-image"
 `)
 
 		p := probes.NewRootProbes()
@@ -153,7 +153,7 @@ version = 4
 version = 3
 
 [plugins."io.containerd.grpc.v1.cri"]
-  sandbox_image = "registry.k8s.io/pause:3.10"
+  sandbox_image = "the-pause-image"
 `)
 
 		p := probes.NewRootProbes()
