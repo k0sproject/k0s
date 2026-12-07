@@ -901,7 +901,10 @@ func (as *AddonsSuite) testHistoryMax() {
 	for revision := int64(2); revision <= 4; revision++ {
 		chart, err = charts.Get(ctx, chartName, metav1.GetOptions{})
 		as.Require().NoError(err)
-		chart.Spec.Values = fmt.Sprintf("replicaCount: %d", revision)
+		chart.Spec.Values = fmt.Sprintf(`replicaCount: 1
+ingress:
+  annotations:
+    test-history-revision: "%d"`, revision)
 		_, err = charts.Update(ctx, chart, metav1.UpdateOptions{})
 		as.Require().NoError(err)
 		as.waitForTestRelease(releaseName, "0.6.0", metav1.NamespaceDefault, revision)

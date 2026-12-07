@@ -136,7 +136,7 @@ func TestChartNeedsUpgrade(t *testing.T) {
 			true,
 		},
 		{
-			"changed_history_max",
+			"changing max history alone needs no upgrade",
 			v1beta1.Chart{
 				Spec: v1beta1.ChartSpec{
 					ChartName:   "test",
