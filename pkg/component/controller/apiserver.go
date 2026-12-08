@@ -192,6 +192,18 @@ func (a *APIServer) buildConfig() (*apiServerConfig, error) {
 	}
 	args = featuregates.ToArgs(args, a.NodeConfig.Spec.FeatureGates, kubeAPIComponentName)
 
+	// kube-apiserver refuses to start if --authorization-config is set
+	// together with --authorization-mode or any --authorization-webhook-*
+	// flag. Skip the authorization-mode default in that case, so that the
+	// authorizer chain can be managed via the configuration file.
+	if args["authorization-config"] != "" {
+		if _, userSet := a.NodeConfig.Spec.API.ExtraArgs["authorization-mode"]; userSet {
+			logrus.Warn("The authorization-mode flag is set together with authorization-config, kube-apiserver will refuse to start")
+		} else {
+			delete(args, "authorization-mode")
+		}
+	}
+
 	// kube-apiserver refuses to start if the --anonymous-auth flag is set
 	// while the file referenced by --authentication-config contains the
 	// anonymous field. Skip the anonymous-auth default in that case, so that
