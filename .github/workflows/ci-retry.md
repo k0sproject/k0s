@@ -47,7 +47,14 @@ on:
         HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
       run: |
         [ "$EVENT" != schedule ] || exit 0
-        head=$(gh api "/repos/$HEAD_REPO/branches/$HEAD_BRANCH" --jq .commit.sha || true)
+        # Pass the branch as a GraphQL variable. In a REST path, a branch
+        # name with # or ? in it would need URL encoding.
+        head=$(gh api graphql \
+          -f query='query($owner: String!, $name: String!, $ref: String!) {
+            repository(owner: $owner, name: $name) { ref(qualifiedName: $ref) { target { oid } } }
+          }' \
+          -f owner="${HEAD_REPO%/*}" -f name="${HEAD_REPO#*/}" -f ref="refs/heads/$HEAD_BRANCH" \
+          --jq '.data.repository.ref.target.oid // empty' || true)
         if [ "$head" != "$HEAD_SHA" ]; then
           echo "Superseded: $HEAD_REPO:$HEAD_BRANCH is at ${head:-nothing}, not $HEAD_SHA." \
             | tee -a "$GITHUB_STEP_SUMMARY"
@@ -178,7 +185,14 @@ safe-outputs:
               exit 0
             fi
             if [ "$EVENT" != schedule ]; then
-              head=$(gh api "/repos/$HEAD_REPO/branches/$HEAD_BRANCH" --jq .commit.sha || true)
+              # Pass the branch as a GraphQL variable. In a REST path, a branch
+              # name with # or ? in it would need URL encoding.
+              head=$(gh api graphql \
+                -f query='query($owner: String!, $name: String!, $ref: String!) {
+                  repository(owner: $owner, name: $name) { ref(qualifiedName: $ref) { target { oid } } }
+                }' \
+                -f owner="${HEAD_REPO%/*}" -f name="${HEAD_REPO#*/}" -f ref="refs/heads/$HEAD_BRANCH" \
+                --jq '.data.repository.ref.target.oid // empty' || true)
               if [ "$head" != "$HEAD_SHA" ]; then
                 echo "Superseded by ${head:-nothing}, not re-running." >> "$GITHUB_STEP_SUMMARY"
                 exit 0
