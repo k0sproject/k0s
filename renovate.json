@@ -289,7 +289,7 @@
       "matchDepNames": [
         "quay.io/k0sproject/envoy-distroless"
       ],
-      "allowedVersions": "<=1.39"
+      "allowedVersions": "/^v?1\\.39\\./"
     },
     {
       "description": "Bump kube-router for release-1.37",
@@ -520,7 +520,7 @@
       "matchDepNames": [
         "quay.io/k0sproject/envoy-distroless"
       ],
-      "allowedVersions": "<=1.37"
+      "allowedVersions": "/^v?1\\.37\\./"
     },
     {
       "description": "Disallow Kubernetes digest bumps for release branches",
