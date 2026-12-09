@@ -29,6 +29,7 @@ on:
   roles: all
   permissions:
     actions: read # count the attempts of the failed run
+    contents: read # look up the head of the branch
   # Bookkeeping that needs no LLM. Both steps report through their outcome,
   # which is all that gh-aw passes on from here.
   steps:
@@ -196,6 +197,7 @@ safe-outputs:
       if: needs.detection.outputs.detection_success == 'true'
       permissions:
         actions: write # required to trigger re-runs of failed workflows
+        contents: read # look up the head of the branch
       output: Re-ran the failed jobs.
       inputs:
         reason:
