@@ -142,6 +142,7 @@ steps:
 
       {
         echo "Pull request: ${pr:+#}${pr:-none}"
+        echo "Attempt: $ATTEMPT, $GITHUB_SERVER_URL/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT"
         while IFS=$'\t' read -r id conclusion step name; do
           log="$dir/$id.log"
           # curl, not gh api: gh refuses to print the ANSI colour codes in the
@@ -286,7 +287,7 @@ offer to write any.
 ## Input
 
 `/tmp/gh-aw/agent/ci-failure/summary.txt` names the pull request, if there is
-one, and lists the failed jobs. Each has its failed step and the path to its
+one, and the attempt, and lists the failed jobs. Each has its failed step and the path to its
 full log. Read each log from the tail, and search it for the first real error.
 
 Re-run allowed: ${{ needs.pre_activation.outputs.tries_left_result }}
@@ -307,8 +308,9 @@ If at least one failed job is infrastructure noise and a re-run is allowed,
 call `rerun-failed-jobs` with a one-line reason, and stop. Don't comment.
 
 Otherwise a human has to take over. If there is a pull request, comment on it
-with `add-comment`. Start with `### 🔁 CI retry`, link the run, and give one
-line per failed job: its name, real failure or infrastructure noise, and the
+with `add-comment`. Start with `### 🔁 CI retry`, then name and link the attempt,
+so that a reader can tell if a newer attempt replaced it. Give one line per
+failed job: its name, real failure or infrastructure noise, and the
 log line that decided it. Say if the tries are used up. Keep it under 150
 words, with no diagnosis and no suggestions. Without a pull request, call
 `noop` with a one-line summary instead.
