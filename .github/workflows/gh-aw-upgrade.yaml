@@ -37,7 +37,11 @@ jobs:
       - name: Recompile
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh aw upgrade --no-agent --no-mcp --no-skill
+        # gh-aw always adds its linguist-generated line to the root
+        # .gitattributes. .github/workflows/.gitattributes has it already.
+        run: |
+          gh aw upgrade --no-agent --no-mcp --no-skill
+          git checkout -- .gitattributes
 
       - name: Open a pull request
         env:

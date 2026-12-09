@@ -13,6 +13,10 @@ labels: [ci]
 
 on:
   workflow_run:
+    # All branches: PR head branches can't be listed in advance. Explicit,
+    # so that `gh aw upgrade` doesn't add a branch filter on its own.
+    branches:
+      - "**"
     workflows:
       - Go build
       - "OS tests :: Matrix"
@@ -152,11 +156,10 @@ safe-outputs:
             reason=$(jq -r 'first(.items[] | select(.type == "rerun_failed_jobs") | .reason)' \
                        "$GH_AW_AGENT_OUTPUT")
             echo "Re-run requested for $RUN_URL: $reason" | tee -a "$GITHUB_STEP_SUMMARY"
-        # Built-in safe outputs honour staged mode automatically. A custom job
-        # has to opt in, or it would still act while everything else is only
-        # previewing.
-        - name: Re-run the failed jobs
-          if: env.GH_AW_SAFE_OUTPUTS_STAGED != 'true'
+        # Sets rerun=true only if all checks pass. Read-only, so it also runs in
+        # staged mode and shows what would happen.
+        - name: Decide whether to re-run
+          id: decide
           env:
             GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
             REPO: ${{ github.repository }}
@@ -192,7 +195,18 @@ safe-outputs:
               echo "Run $RUN_ID already had $tries tries, not re-running." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            gh api -X POST "/repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
+            echo "Re-running run $RUN_ID, try $((tries + 1)) of 3." >> "$GITHUB_STEP_SUMMARY"
+            echo rerun=true >> "$GITHUB_OUTPUT"
+        # Built-in safe outputs honour staged mode automatically. A custom job
+        # has to opt in, or it would still act while everything else is only
+        # previewing.
+        - name: Re-run the failed jobs
+          if: steps.decide.outputs.rerun == 'true' && env.GH_AW_SAFE_OUTPUTS_STAGED != 'true'
+          env:
+            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+            REPO: ${{ github.repository }}
+            RUN_ID: ${{ github.event.workflow_run.id }}
+          run: gh api -X POST "/repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
 ---
 
 # CI failure retry
