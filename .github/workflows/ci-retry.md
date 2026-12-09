@@ -123,8 +123,10 @@ steps:
       dir=/tmp/gh-aw/agent/ci-failure
       mkdir -p "$dir"
 
+      # Manual OS test runs are dispatched against a PR branch, too. Matching
+      # the head SHA as well keeps this from picking a PR that moved on.
       pr=
-      if [ "$EVENT" = pull_request ]; then
+      if [ "$EVENT" = pull_request ] || [ "$EVENT" = workflow_dispatch ]; then
         pr=$(gh pr list -R "$REPO" --state open --head "$HEAD_BRANCH" \
                --json number,headRefOid \
                --jq "first(.[] | select(.headRefOid == \"$HEAD_SHA\") | .number) // empty")
