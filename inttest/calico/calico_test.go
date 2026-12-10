@@ -50,6 +50,10 @@ func (s *CalicoSuite) TestK0sGetsUp() {
 							"TEST_BOOL_VAR":   "true",
 							"TEST_INT_VAR":    "42",
 							"TEST_STRING_VAR": "test",
+							// TMP DEBUG: max calico-node log level. These overwrite the
+							// "info" default set earlier in the calico-node DaemonSet.
+							"FELIX_LOGSEVERITYSCREEN": "Debug",
+							"CALICO_STARTUP_LOGLEVEL": "DEBUG",
 						},
 					}
 					return network
