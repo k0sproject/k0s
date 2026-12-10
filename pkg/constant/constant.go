@@ -84,7 +84,7 @@ const (
 	CoreDNSImage                          = "quay.io/k0sproject/coredns"
 	CoreDNSImageVersion                   = "1.15.0-k0s.1"
 	EnvoyProxyImage                       = "quay.io/k0sproject/envoy-distroless"
-	EnvoyProxyImageVersion                = "v1.40.2"
+	EnvoyProxyImageVersion                = "v1.40.2-k0s.1"
 	TraefikImage                          = "quay.io/k0sproject/traefik"
 	TraefikImageVersion                   = "v3.8.0-k0s.0"
 	CalicoCNIImage                        = "quay.io/k0sproject/calico-cni"
