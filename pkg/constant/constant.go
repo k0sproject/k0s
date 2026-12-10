@@ -82,7 +82,13 @@ const (
 	KubeProxyWindowsImage                 = "docker.io/sigwindowstools/kube-proxy"
 	KubeProxyWindowsImageVersion          = "v1.37.3-calico-hostprocess"
 	CoreDNSImage                          = "quay.io/k0sproject/coredns"
+<<<<<<< HEAD
 	CoreDNSImageVersion                   = "1.14.7-k0s.3"
+||||||| parent of d94d3b4 (Bump quay.io/k0sproject/coredns Docker tag to v1.15.0-k0s.1)
+	CoreDNSImageVersion                   = "1.15.0-k0s.0"
+=======
+	CoreDNSImageVersion                   = "1.15.0-k0s.1"
+>>>>>>> d94d3b4 (Bump quay.io/k0sproject/coredns Docker tag to v1.15.0-k0s.1)
 	EnvoyProxyImage                       = "quay.io/k0sproject/envoy-distroless"
 	EnvoyProxyImageVersion                = "v1.39.6-k0s.1"
 	TraefikImage                          = "quay.io/k0sproject/traefik"
