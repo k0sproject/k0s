@@ -86,7 +86,7 @@ const (
 	EnvoyProxyImage                       = "quay.io/k0sproject/envoy-distroless"
 	EnvoyProxyImageVersion                = "v1.40.2"
 	TraefikImage                          = "quay.io/k0sproject/traefik"
-	TraefikImageVersion                   = "v3.8.0-k0s.0"
+	TraefikImageVersion                   = "v3.8.1-k0s.0"
 	CalicoCNIImage                        = "quay.io/k0sproject/calico-cni"
 	CalicoCNIImageVersion                 = "v3.32.4-0"
 	CalicoCNIWindowsImage                 = "docker.io/calico/cni-windows"
