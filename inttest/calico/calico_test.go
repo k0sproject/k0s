@@ -245,15 +245,23 @@ func (s *CalicoSuite) nsenterCurlPod(ctx context.Context, node, podIP string) (s
 	}
 	defer conn.Disconnect()
 
+	// crictl is not on the worker's PATH, so find the process whose network
+	// namespace owns the pod IP instead: nsenter into each distinct netns on
+	// the node and check for the address. TMP DEBUG.
 	script := fmt.Sprintf(`set -u
-export PATH="$PATH:/var/lib/k0s/bin:/usr/local/bin:/usr/bin:/bin"
-CRI="--runtime-endpoint unix:///run/k0s/containerd.sock"
-POD=$(crictl $CRI pods --name metrics-server --namespace kube-system -q | head -1)
-echo "sandbox=$POD"
-PID=$(crictl $CRI inspectp "$POD" | grep -o '"pid": *[0-9]*' | head -1 | grep -o '[0-9]*$')
-echo "pid=$PID"
-echo "netns of pid: $(readlink /proc/$PID/ns/net)"
-nsenter -n -t "$PID" -- sh -c 'echo "inside: $(readlink /proc/self/ns/net)"; curl -sk -m 10 -i "https://[%s]:10250/livez" 2>&1; echo "curl exit=$?"'`, podIP)
+PODIP="%s"
+PID=""
+SEEN=""
+for p in $(ls /proc | grep -E '^[0-9]+$'); do
+  ns=$(readlink /proc/$p/ns/net 2>/dev/null) || continue
+  case " $SEEN " in *" $ns "*) continue;; esac
+  SEEN="$SEEN $ns"
+  if nsenter -n -t "$p" -- ip addr 2>/dev/null | grep -q "$PODIP"; then PID=$p; break; fi
+done
+echo "pod netns pid=$PID ($(readlink /proc/$PID/ns/net 2>/dev/null))"
+echo "host netns: $(readlink /proc/self/ns/net)"
+if [ -z "$PID" ]; then echo "no netns with $PODIP found"; exit 1; fi
+nsenter -n -t "$PID" -- sh -c 'echo "inside: $(readlink /proc/self/ns/net)"; ip -6 addr show | grep -E "inet6 fd00" ; curl -sk -m 10 -i "https://[%s]:10250/livez" 2>&1; echo "curl exit=$?"'`, podIP, podIP)
 	return conn.ExecWithOutput(ctx, script)
 }
 
