@@ -98,7 +98,7 @@ const (
 	CalicoKubeControllersImage            = "quay.io/k0sproject/calico-kube-controllers"
 	CalicoKubeControllersImageVersion     = "v3.32.4-0"
 	KubeRouterCNIImage                    = "quay.io/k0sproject/kube-router"
-	KubeRouterCNIImageVersion             = "v2.12.0-iptables1.8.13-k0s.0"
+	KubeRouterCNIImageVersion             = "v2.12.1-iptables1.8.13-k0s.0"
 	KubeRouterCNIInstallerImage           = "quay.io/k0sproject/cni-node"
 	KubeRouterCNIInstallerImageVersion    = "v1.10.0-k0s.0"
 
