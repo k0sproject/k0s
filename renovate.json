@@ -124,18 +124,6 @@
       "respectLatest": false
     },
     {
-      "description": "Separate Kubernetes patch and minor bumps for the main branch",
-      "matchBaseBranches": [
-        "main"
-      ],
-      "matchPackageNames": [
-        "k8s.io/**",
-        "**/kubernetes",
-        "**/kube-proxy"
-      ],
-      "separateMinorPatch": true
-    },
-    {
       "description": "Ignore some pinned dependencies",
       "enabled": false,
       "matchDatasources": [
@@ -181,17 +169,6 @@
       ],
       "groupName": "containerd",
       "groupSlug": "containerd"
-    },
-    {
-      "description": "Separate containerd patch and minor bumps for the main branch",
-      "matchBaseBranches": [
-        "main"
-      ],
-      "matchPackageNames": [
-        "containerd/containerd",
-        "/^github.com\\/containerd\\/containerd(\\/v[0-9]+|\\/api)?$/"
-      ],
-      "separateMinorPatch": true
     },
     {
       "description": "Ignore indirect containerd v1 gomod bumps",
@@ -258,6 +235,13 @@
           "make DOCKER='' EMBEDDED_BINS_BUILDMODE=none codegen"
         ]
       }
+    },
+    {
+      "description": "Separate patch and minor bumps for the main branch",
+      "matchBaseBranches": [
+        "main"
+      ],
+      "separateMinorPatch": true
     },
     {
       "description": "Only bump the main branch by default",
