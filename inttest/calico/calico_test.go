@@ -5,6 +5,7 @@ package calico
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/suite"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
@@ -87,6 +89,18 @@ func (s *CalicoSuite) TestK0sGetsUp() {
 	s.NoError(err)
 	kc, err := kubernetes.NewForConfig(restConfig)
 	s.Require().NoError(err)
+
+	// TMP DEBUG: watch the metrics-server pods and probe them from inside their netns.
+	probeCtx, cancelProbe := context.WithCancel(ctx)
+	probeDone := make(chan struct{})
+	go func() {
+		defer close(probeDone)
+		s.debugMetricsServerProbe(probeCtx, kc)
+	}()
+	defer func() {
+		cancelProbe()
+		<-probeDone
+	}()
 
 	err = s.WaitForNodeReady("worker0", kc)
 	s.NoError(err)
@@ -190,6 +204,53 @@ func (s *CalicoSuite) TestK0sGetsUp() {
 	for _, err := range common.VerifyNoRestartedPods(ctx, kc) {
 		s.NoError(err)
 	}
+}
+
+// debugMetricsServerProbe watches the metrics-server pods and, once one has an
+// IP and a node, SSHes into that node, enters the pod's network namespace with
+// nsenter and curls the pod IP from there. It only logs, it never fails the test.
+// TMP DEBUG.
+func (s *CalicoSuite) debugMetricsServerProbe(ctx context.Context, kc kubernetes.Interface) {
+	watcher, err := kc.CoreV1().Pods(metav1.NamespaceSystem).Watch(ctx, metav1.ListOptions{LabelSelector: "k8s-app=metrics-server"})
+	if err != nil {
+		s.T().Logf("TMP DEBUG: watching metrics-server pods failed: %v", err)
+		return
+	}
+	defer watcher.Stop()
+
+	probed := make(map[types.UID]bool)
+	for ev := range watcher.ResultChan() {
+		pod, ok := ev.Object.(*corev1.Pod)
+		if !ok || pod.Status.PodIP == "" || pod.Spec.NodeName == "" || probed[pod.UID] {
+			continue
+		}
+		probed[pod.UID] = true
+		s.T().Logf("TMP DEBUG: metrics-server pod %s has IP %s on node %s", pod.Name, pod.Status.PodIP, pod.Spec.NodeName)
+		out, err := s.nsenterCurlPod(ctx, pod.Spec.NodeName, pod.Status.PodIP)
+		s.T().Logf("TMP DEBUG: curl from pod netns of %s: err=%v\n%s", pod.Name, err, out)
+	}
+}
+
+// nsenterCurlPod runs on the node: finds the metrics-server pod sandbox via
+// crictl, takes its init PID and runs curl with nsenter -n -t <pid>.
+// TMP DEBUG.
+func (s *CalicoSuite) nsenterCurlPod(ctx context.Context, node, podIP string) (string, error) {
+	conn, err := s.SSH(ctx, node)
+	if err != nil {
+		return "", fmt.Errorf("ssh to %s: %w", node, err)
+	}
+	defer conn.Disconnect()
+
+	script := fmt.Sprintf(`set -u
+export PATH="$PATH:/var/lib/k0s/bin:/usr/local/bin:/usr/bin:/bin"
+CRI="--runtime-endpoint unix:///run/k0s/containerd.sock"
+POD=$(crictl $CRI pods --name metrics-server --namespace kube-system -q | head -1)
+echo "sandbox=$POD"
+PID=$(crictl $CRI inspectp "$POD" | grep -o '"pid": *[0-9]*' | head -1 | grep -o '[0-9]*$')
+echo "pid=$PID"
+echo "netns of pid: $(readlink /proc/$PID/ns/net)"
+nsenter -n -t "$PID" -- sh -c 'echo "inside: $(readlink /proc/self/ns/net)"; curl -sk -m 10 -i "https://[%s]:10250/livez" 2>&1; echo "curl exit=$?"'`, podIP)
+	return conn.ExecWithOutput(ctx, script)
 }
 
 func TestCalicoSuite(t *testing.T) {
