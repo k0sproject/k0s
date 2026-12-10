@@ -61,7 +61,13 @@ networks:
 
 services:
   k0s-lb:
+<<<<<<< HEAD
     image: docker.io/library/traefik:v3.7.21
+||||||| parent of 39274de (Bump docker.io/library/traefik Docker tag to v3.8.2)
+    image: docker.io/library/traefik:v3.8.1
+=======
+    image: docker.io/library/traefik:v3.8.2
+>>>>>>> 39274de (Bump docker.io/library/traefik Docker tag to v3.8.2)
     container_name: k0s-lb
     hostname: k0s-lb
     networks:
