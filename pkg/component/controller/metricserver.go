@@ -176,7 +176,7 @@ spec:
             path: /livez
             port: https
             scheme: HTTPS
-          periodSeconds: 10
+          periodSeconds: 5
         name: metrics-server
         ports:
         - containerPort: 10250
