@@ -1348,7 +1348,13 @@ func (s *BootlooseSuite) generateRegistryMachineSpec() *config.Machine {
 
 	return &config.Machine{
 		Name:     registryNodeNameFormat,
+<<<<<<< HEAD
 		Image:    "docker.io/library/registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c",
+||||||| parent of ef53e30 (Bump docker.io/library/registry Docker tag to v3.1.4)
+		Image:    "docker.io/library/registry:3.1.3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469",
+=======
+		Image:    "docker.io/library/registry:3.1.4@sha256:638d463b27fba27db23aede408d3460dbf887a5062d5035d05cfeea5505df1e7",
+>>>>>>> ef53e30 (Bump docker.io/library/registry Docker tag to v3.1.4)
 		Cmd:      "/etc/distribution/config.yml",
 		Networks: s.Networks,
 		PortMappings: []config.PortMapping{
