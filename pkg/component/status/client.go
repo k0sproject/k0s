@@ -9,10 +9,13 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"time"
 
 	"github.com/k0sproject/k0s/pkg/apis/k0s/v1beta1"
 	"github.com/k0sproject/k0s/pkg/component/prober"
 	"github.com/k0sproject/k0s/pkg/config"
+
+	corev1 "k8s.io/api/core/v1"
 )
 
 type K0sStatus struct {
@@ -29,10 +32,19 @@ type K0sStatus struct {
 	WorkerToAPIConnectionStatus ProbeStatus
 	ClusterConfig               *v1beta1.ClusterConfig
 	K0sVars                     *config.CfgVars
+	Conditions                  []Condition
 }
+
 type ProbeStatus struct {
 	Message string
 	Success bool
+}
+
+type Condition struct {
+	Type    string
+	Status  corev1.ConditionStatus
+	Reason  string
+	Message string
 }
 
 // GetStatus returns the status of the k0s process using the status socket
@@ -55,8 +67,13 @@ func GetComponentStatus(socketPath string, maxCount int) (*prober.State, error) 
 	return status, nil
 }
 
+// statusRequestTimeout is the deadline for a status socket read. The handler
+// uses the request context, so this client timeout is what cancels a stuck read.
+const statusRequestTimeout = 5 * time.Second
+
 func doStatusHTTPRequest(socketPath string, path string, tgt any) error {
 	httpc := &http.Client{
+		Timeout: statusRequestTimeout,
 		Transport: &http.Transport{
 			DisableKeepAlives: true,
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
