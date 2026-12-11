@@ -309,7 +309,13 @@ func findSuccessors(platformMatcher platforms.MatchComparer) func(context.Contex
 
 		// Include descriptors that are referencing a previously selected digest.
 		// Mostly to include Attestation Manifests.
+<<<<<<< HEAD
 		// https://github.com/moby/buildkit/blob/v0.34.2/docs/attestations/attestation-storage.md#attestation-manifest-descriptor
+||||||| parent of 3a216a9 (Bump moby/buildkit to v0.35.2)
+		// https://github.com/moby/buildkit/blob/v0.35.1/docs/attestations/attestation-storage.md#attestation-manifest-descriptor
+=======
+		// https://github.com/moby/buildkit/blob/v0.35.2/docs/attestations/attestation-storage.md#attestation-manifest-descriptor
+>>>>>>> 3a216a9 (Bump moby/buildkit to v0.35.2)
 		for _, desc := range discardedDescs {
 			refDigestAnnotation, ok := desc.Annotations["vnd.docker.reference.digest"]
 			if !ok {
