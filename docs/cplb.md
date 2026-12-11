@@ -43,6 +43,15 @@ plane load balancing implicitly
 reconciler component, just as if the `--disable-components=endpoint-reconciler`
 flag had been specified.
 
+CPLB load balances the konnectivity agent port and the k0s API port on the VIPs along with the API server port. If the
+external address is a VIP, this lets the konnectivity agents connect to every controller and lets joining controllers
+reach every k0s API. Virtual servers for the konnectivity agent port have no persistence.
+
+With the userspace reverse proxy, the proxy binds the konnectivity agent port on `8134` and the k0s API port on
+`9444`, on every interface. Set `K0S_CPLB_KONNECTIVITY_PROXY_PORT` and `K0S_CPLB_K0S_API_PROXY_PORT` in the
+environment of the controller to override them. The ports must differ from each other and from
+`userSpaceProxyBindPort`.
+
 ### Node Local load balancing
 
 CPLB is fully compatible with [NLLB](nllb.md), however NLLB is incompatible with [`spec.api.externalAddress`](configuration.md#specapi).
@@ -597,7 +606,8 @@ tcp        0      0 :::6444                 :::*                    LISTEN      
 ```
 
 Then the requests to the VIP on the apiserver port are forwarded to this socket on the controller address using one
-iptables rule. If the VIP isn't in the IP family of the controller address, the rule uses `REDIRECT --to-ports` instead:
+iptables rule. The konnectivity agent and k0s API ports get one rule each, forwarded to their own bind ports. If the VIP
+isn't in the IP family of the controller address, the rules use `REDIRECT --to-ports` instead:
 
 ```console
 -A PREROUTING -d <VIP>/32 -p tcp -m tcp --dport <apiserver port> -j DNAT --to-destination <controller address>:<userspace proxy port>
@@ -735,6 +745,9 @@ The templates are only read during the k0s bootstrap. If a template is changed i
 | Variable                                      | Description                                             |
 |-----------------------------------------------|---------------------------------------------------------|
 | `.APIServerPort`                              | Kubernetes API server port.                             |
+| `.KonnectivityAgentPort`                      | Konnectivity agent port.                                |
+| `.K0sAPIPort`                                 | k0s API port.                                           |
+| `.Ports`                                      | Ports load balanced by a virtual server.                |
 | `.RealServers`                                | List of real server IP addresses (control plane nodes). |
 | `.VirtualServers`                             | Array of virtual server configurations.                 |
 | `.VirtualServers[].DelayLoop`                 | Delay timer for check polling.                          |
