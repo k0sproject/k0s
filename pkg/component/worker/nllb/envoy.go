@@ -24,7 +24,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/utils/ptr"
 
 	"github.com/sirupsen/logrus"
 )
@@ -316,7 +315,7 @@ func makePodManifest(params *envoyParams, podParams *envoyPodParams) *corev1.Pod
 				VolumeSource: corev1.VolumeSource{
 					HostPath: &corev1.HostPathVolumeSource{
 						Path: params.configDir,
-						Type: (*corev1.HostPathType)(ptr.To(string(corev1.HostPathDirectory))),
+						Type: new(corev1.HostPathDirectory),
 					},
 				}},
 			},
