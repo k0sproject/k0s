@@ -18,7 +18,13 @@ const (
 	// The nginx HTTP server.
 	//
 	// renovate: versioning=regex:^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)-alpine(?<build>\d+)\.(?<revision>\d+)$
+<<<<<<< HEAD
 	Nginx = "docker.io/library/nginx:1.31.8-alpine3.24@sha256:fed7e14be83cbd2661a75cdc5b872d936cf155d46c327084d30b8df19ae88d72"
+||||||| parent of 4e62118 (Bump docker.io/library/nginx Docker tag to v1.31.11-alpine3.24)
+	Nginx = "docker.io/library/nginx:1.31.10-alpine3.24@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae"
+=======
+	Nginx = "docker.io/library/nginx:1.31.11-alpine3.24@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e"
+>>>>>>> 4e62118 (Bump docker.io/library/nginx Docker tag to v1.31.11-alpine3.24)
 )
 
 // Returns the default Alpine image to be used.
