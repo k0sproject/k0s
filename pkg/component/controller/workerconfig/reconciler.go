@@ -597,7 +597,6 @@ func (r *Reconciler) buildProfile(snapshot *snapshot) *workerconfig.Profile {
 			FailSwapOn:         new(false),
 			RotateCertificates: true,
 			ServerTLSBootstrap: true,
-			EventRecordQPS:     new(int32(0)),
 			VolumePluginDir:    "/usr/libexec/k0s/kubelet-plugins/volume/exec",
 		},
 		PauseImage:             snapshot.pauseImage.DeepCopy(),
