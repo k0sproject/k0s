@@ -70,8 +70,8 @@ func TestRequireContainerdV2ConfigSnippets(t *testing.T) {
 		writeFile(t, dir, "valid.toml", `
 version = 3
 
-[plugins."io.containerd.cri.v1.runtime"]
-  sandbox_image = "registry.k8s.io/pause:3.10"
+[plugins."io.containerd.cri.v1.images".pinned_images]
+  sandbox = "the-pause-image"
 `)
 
 		p := probes.NewRootProbes()
@@ -87,8 +87,8 @@ version = 3
 	t.Run("file without version field passes", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "noversion.toml", `
-[plugins."io.containerd.cri.v1.runtime"]
-  sandbox_image = "registry.k8s.io/pause:3.10"
+[plugins."io.containerd.cri.v1.images".pinned_images]
+  sandbox = "the-pause-image"
 `)
 
 		p := probes.NewRootProbes()
@@ -121,7 +121,7 @@ version = 3
 version = 3
 
 [plugins."io.containerd.grpc.v1.cri"]
-  sandbox_image = "registry.k8s.io/pause:3.10"
+  sandbox_image = "the-pause-image"
 `)
 
 		p := probes.NewRootProbes()
