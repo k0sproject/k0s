@@ -80,7 +80,6 @@ spec:
                       "datastore_type": "kubernetes",
                       "nodename": "__KUBERNETES_NODE_NAME__",
                       "mtu": {{ .MTU }},
-                      "policy_setup_timeout_seconds": 10,
                       "ipam": {
                           "type": "calico-ipam",
                           {{/* K0s needs to override these for IPv6 support. */ -}}
