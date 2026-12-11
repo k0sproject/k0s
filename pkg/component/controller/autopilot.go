@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/k0sproject/k0s/pkg/applier"
+	"github.com/k0sproject/k0s/internal/applier"
 	apcli "github.com/k0sproject/k0s/pkg/autopilot/client"
 	apcont "github.com/k0sproject/k0s/pkg/autopilot/controller"
 	aproot "github.com/k0sproject/k0s/pkg/autopilot/controller/root"
