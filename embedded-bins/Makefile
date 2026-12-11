@@ -103,6 +103,7 @@ build_docker_image = \
 	  --build-arg BUILD_CFLAGS='$($(patsubst %/Dockerfile,%,$<)_build_cflags)' \
 	  --build-arg BUILD_LDFLAGS='$($(patsubst %/Dockerfile,%,$<)_build_ldflags)' \
 	  --build-arg BUILD_CONFIGURE_FLAGS='$($(patsubst %/Dockerfile,%,$<)_build_configure_flags)' \
+	  --build-arg K0S_VERSION=$(K0S_VERSION) \
 	  -- $(dir $<)
 
 .docker-image.%.stamp: %/Dockerfile Makefile.variables
