@@ -62,7 +62,7 @@ require (
 	golang.org/x/text v0.44.0
 	golang.org/x/tools v0.53.0
 	google.golang.org/grpc v1.85.0
-	helm.sh/helm/v4 v4.3.2
+	helm.sh/helm/v4 v4.3.3
 	k8s.io/api v0.37.4
 	k8s.io/apiextensions-apiserver v0.37.4
 	k8s.io/apimachinery v0.37.4
