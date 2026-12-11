@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/k0sproject/k0s/internal/token"
 	"github.com/k0sproject/k0s/pkg/component/status"
 	"github.com/k0sproject/k0s/pkg/config"
-	"github.com/k0sproject/k0s/pkg/token"
 
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/util/retry"
