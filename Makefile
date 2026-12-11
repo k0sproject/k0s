@@ -80,7 +80,23 @@ BUILD_CGO_CFLAGS :=
 BUILD_GO_LDFLAGS_EXTRA :=
 DEBUG ?= false
 
-VERSION ?= $(shell git describe --tags 2>/dev/null || printf v%s-dev+k0s '$(kubernetes_version)')
+
+# The k0s version is derived from `git describe`. For development builds, the nearest tag may
+# belong to a different Kubernetes version than the one being built
+# (e.g. v1.37.1+k0s.0-460-g35e796c9b8 while building Kubernetes 1.37.4). In that case, use the
+# Kubernetes version being built along with the current commit instead (e.g. v1.37.4+k0s.g35e796c9b8),
+# since that is the version the next k0s release will target.
+GIT_DESCRIBE := $(shell git describe --tags 2>/dev/null)
+ifeq ($(GIT_DESCRIBE),)
+VERSION ?= v$(kubernetes_version)-dev+k0s
+else ifneq ($(filter v$(kubernetes_version)-% v$(kubernetes_version)+%,$(GIT_DESCRIBE)),)
+# nearest tag belongs to the Kubernetes version being built
+VERSION ?= $(GIT_DESCRIBE)
+else
+# development k0s version (<k8s-version>+k0s.g<commit>)
+VERSION ?= v$(kubernetes_version)+k0s.g$(shell git rev-parse --short HEAD)
+endif
+
 ifeq ($(DEBUG), false)
 BUILD_GO_FLAGS += -trimpath
 LD_FLAGS ?= -w -s
@@ -225,7 +241,8 @@ endif
 .bins.windows.stamp .bins.linux.stamp: embedded-bins/Makefile.variables
 	$(MAKE) -C embedded-bins \
 	  TARGET_OS=$(patsubst .bins.%.stamp,%,$@) \
-	  SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH)
+	  SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) \
+	  K0S_VERSION=$(VERSION)
 	touch $@
 
 .PHONY: codegen
