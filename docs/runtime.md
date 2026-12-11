@@ -66,11 +66,12 @@ users can place partial containerd configuration TOML files (i.e. files with a
 configuration `imports`. When k0s sees changes in this directory, it will automatically reload containerd with the new configuration.
 
 Starting with k0s 1.36, k0s uses containerd 2 which modifies the configuration
-and all drop-in files must use the containerd v3 configuration format. Either
-omit the `version` field entirely or set it to `version = 3`. Any file that sets
-`version = 2` or that references the legacy `io.containerd.grpc.v1.cri` plugin
-path will cause k0s to exit with an error on pre-flight checks.  If you have drop-in files from previous versions,
-update them before restarting k0s.
+and all drop-in files must use the containerd v3 or v4 configuration format.
+Either omit the `version` field entirely or set it to `version = 3` or `version
+= 4`. Any file that sets `version = 2` or that references the legacy
+`io.containerd.grpc.v1.cri` plugin path will cause k0s to exit with an error on
+pre-flight checks.  If you have drop-in files from previous versions, update
+them before restarting k0s.
 
 Please note, that in order for drop-ins in `/etc/k0s/containerd.d` to take effect on running configuration, `/etc/k0s/containerd.toml` needs to be k0s managed.
 
