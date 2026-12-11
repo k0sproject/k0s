@@ -321,6 +321,37 @@ func (a *apiServerSuite) TestAPIServer_BuildConfig() {
 		})
 	})
 
+	a.Run("authorization mode", func() {
+		a.Run("defaults to Node,RBAC", func() {
+			cfg := build(newAPIServer())
+			a.Equal("Node,RBAC", cfg.flags["authorization-mode"])
+			a.NotContains(cfg.flags, "authorization-config")
+		})
+
+		a.Run("not set if managed via authorization config", func() {
+			underTest := newAPIServer()
+			underTest.NodeConfig.Spec.API.ExtraArgs = map[string]string{
+				"authorization-config": "/etc/k0s/authorization.yaml",
+			}
+
+			cfg := build(underTest)
+			a.NotContains(cfg.flags, "authorization-mode")
+			a.Equal("/etc/k0s/authorization.yaml", cfg.flags["authorization-config"])
+		})
+
+		a.Run("kept if set explicitly beside authorization config", func() {
+			underTest := newAPIServer()
+			underTest.NodeConfig.Spec.API.ExtraArgs = map[string]string{
+				"authorization-config": "/etc/k0s/authorization.yaml",
+				"authorization-mode":   "Node,RBAC,Webhook",
+			}
+
+			cfg := build(underTest)
+			a.Equal("Node,RBAC,Webhook", cfg.flags["authorization-mode"])
+			a.Equal("/etc/k0s/authorization.yaml", cfg.flags["authorization-config"])
+		})
+	})
+
 	a.Run("stop timeout", func() {
 		for _, tt := range []struct {
 			name           string
