@@ -20,9 +20,11 @@ import (
 	"path"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/containerd/containerd/v2/core/images"
 	"github.com/containerd/platforms"
+	internalhttp "github.com/k0sproject/k0s/internal/http"
 	"github.com/k0sproject/k0s/internal/k0scontext"
 	"github.com/k0sproject/k0s/internal/pkg/stringslice"
 
@@ -39,6 +41,7 @@ import (
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
 	"oras.land/oras-go/v2/registry/remote/credentials"
+	"oras.land/oras-go/v2/registry/remote/retry"
 )
 
 type InsecureOCIRegistryKind uint8
@@ -73,7 +76,7 @@ func (b *OCIArtifactsBundler) Run(ctx context.Context, refs []reference.Named, o
 	} else {
 		b.Log.Infof("About to bundle %d artifacts", len)
 		var close func()
-		client, close = newHTTPClient(b.InsecureRegistries == SkipTLSVerifyOCIRegistry)
+		client, close = newHTTPClient(b.Log, b.InsecureRegistries == SkipTLSVerifyOCIRegistry)
 		defer close()
 	}
 
@@ -242,16 +245,45 @@ func (b *OCIArtifactsBundler) manifestsForRef(log *logrus.Entry, ref reference.N
 	return manifests, nil
 }
 
-func newHTTPClient(insecureSkipTLSVerify bool) (_ *http.Client, close func()) {
-	// This transports is, by design, a trimmed down version of http's DefaultTransport.
-	// No need to have all those timeouts the default client brings in.
-	transport := &http.Transport{Proxy: http.ProxyFromEnvironment}
-
+func newHTTPClient(log logrus.FieldLogger, insecureSkipTLSVerify bool) (_ *http.Client, close func()) {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = 30 * time.Second
 	if insecureSkipTLSVerify {
 		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	}
 
-	return &http.Client{Transport: transport}, transport.CloseIdleConnections
+	retrying := internalhttp.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		// Retrieve the request's logger in advance and use a new retry
+		// transport for each request so that the retry policy uses the right
+		// logger under all circumstances.
+		log := k0scontext.ValueOr(req.Context(), log).WithField("host", req.URL.Host)
+		return (&retry.Transport{Base: transport, Policy: func() retry.Policy {
+			return &loggingRetryPolicy{log}
+		}}).RoundTrip(req)
+	})
+
+	return &http.Client{Transport: retrying}, transport.CloseIdleConnections
+}
+
+// Logs the failed attempts of a request that are going to be retried.
+type loggingRetryPolicy struct {
+	log logrus.FieldLogger
+}
+
+// Retry implements [retry.Policy].
+func (p *loggingRetryPolicy) Retry(attempt int, resp *http.Response, err error) (time.Duration, error) {
+	delay, retryErr := retry.DefaultPolicy.Retry(attempt, resp, err)
+	if retryErr == nil && delay >= 0 {
+		log := p.log.WithField("attempt", attempt+1)
+		if resp != nil {
+			log = log.WithField("status", resp.StatusCode)
+		}
+		if err != nil {
+			log = log.WithError(err)
+		}
+		log.Warn("Request failed, retrying in ", delay.Round(time.Millisecond))
+	}
+	return delay, retryErr
 }
 
 func newOCICredentials(configPaths []string) (_ auth.CredentialFunc, err error) {
