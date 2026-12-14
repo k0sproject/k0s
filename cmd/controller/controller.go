@@ -355,7 +355,6 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 
 	if singleController {
 		numActiveControllers.Set(1)
-		//nolint:unparam // The count never changes, a nil channel never fires.
 		konnectivityServerCount = func() (controller.KonnectivityServerCount, <-chan struct{}) {
 			return controller.KonnectivityServerCount{Count: 1}, nil
 		}
