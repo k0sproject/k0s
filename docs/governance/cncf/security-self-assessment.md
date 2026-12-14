@@ -124,12 +124,13 @@ k0s follows the [CIS Kubernetes Benchmark](https://docs.k0sproject.io/stable/cis
 
 ## Communication channels
 
-**Internal:** Internal, between maintainers, communication is handled mostly in Kubernetes Slack [#k0s-dev](https://kubernetes.slack.com/archives/C07VAPJUECS) channel, and in Mirantis internal channels for Mirantis core maintainers.
-
+**Internal:** Internal, between maintainers, communication is handled mostly in Kubernetes Slack [#k0s-dev](https://kubernetes.slack.com/archives/C07VAPJUECS) channel.
 **Inbound:** [#k0s-users](https://kubernetes.slack.com/archives/C0809EA06QZ) in Kubernetes Slack and GitHub issues. Stack Overflow has also a [k0s tag](https://stackoverflow.com/questions/tagged/k0s) for related questions.
 
-**External**: k0s does not currently have any mailing lists. There are
-Mirantis-operated social media accounts that are used for communicating things
+**External**: 
+
+The external communications are done through the k0s mailing list: cncf-k0s-maintainers@lists.cncf.io
+Social media accounts are also used for communicating things. Please find the [k0sproject](https://x.com/k0sproject) Twitter and follow!
 like new releases etc. There’s also a [community blog] which is backed by a
 [GitHub repository][k0sproject/blog].
 
