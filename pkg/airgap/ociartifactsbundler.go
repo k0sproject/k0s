@@ -127,8 +127,11 @@ func (b *OCIArtifactsBundler) Run(ctx context.Context, refs []reference.Named, o
 		},
 	}
 
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+
 	tarWriter := tar.NewWriter(out)
-	target := ociLayoutArchive{w: &ociLayoutArchiveWriter{tar: tarWriter}}
+	target := ociLayoutArchive{w: &ociLayoutArchiveWriter{tar: tarWriter}, cancel: cancel}
 	index := imagespecv1.Index{
 		Versioned: imagespecs.Versioned{SchemaVersion: 2},
 		MediaType: imagespecv1.MediaTypeImageIndex,
@@ -446,8 +449,9 @@ func writeTarFile(w *tar.Writer, name string, mode os.FileMode, size int64, in i
 }
 
 type ociLayoutArchive struct {
-	mu sync.RWMutex
-	w  *ociLayoutArchiveWriter
+	mu     sync.RWMutex
+	w      *ociLayoutArchiveWriter
+	cancel context.CancelCauseFunc
 }
 
 type ociLayoutArchiveWriter struct {
@@ -459,8 +463,9 @@ func (a *ociLayoutArchive) doSynchronized(exclusive bool, fn func(w *ociLayoutAr
 	if exclusive {
 		a.mu.Lock()
 		defer func() {
-			if err != nil {
+			if err != nil && a.w != nil {
 				a.w = nil
+				a.cancel(err)
 			}
 			a.mu.Unlock()
 		}()
@@ -516,10 +521,10 @@ func (a *ociLayoutArchive) Push(ctx context.Context, expected imagespecv1.Descri
 		blobName := path.Join(imagespecv1.ImageBlobsDir, d.Algorithm().String(), d.Hex())
 		verify := content.NewVerifyReader(in, expected)
 		if err := writeTarFile(w.tar, blobName, 0444, expected.Size, verify); err != nil {
-			return err
+			return fmt.Errorf("while storing blob %s: %w", d, err)
 		}
 		if err := verify.Verify(); err != nil {
-			return err
+			return fmt.Errorf("while storing blob %s: %w", d, err)
 		}
 
 		w.blobs = slices.Insert(w.blobs, idx, d)
