@@ -5,7 +5,6 @@ package status
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -25,10 +24,8 @@ const (
 	reasonNotReady            = "NotReady"
 	reasonNotFound            = "NotFound"
 	reasonError               = "Error"
-	reasonTimeout             = "Timeout"
 	reasonWindowsNodesUnknown = "WindowsNodesUnknown"
 	reasonNoScheduledPods     = "NoScheduledPods"
-	reasonStaleGeneration     = "StaleGeneration"
 
 	kubeRouterDaemonSet         = "kube-router"
 	calicoNodeDaemonSet         = "calico-node"
@@ -45,52 +42,22 @@ func cniCondition(status corev1.ConditionStatus, reason, message string) Conditi
 	}
 }
 
-func apiErrorCondition(err error) Condition {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return cniCondition(corev1.ConditionUnknown, reasonTimeout, "CNI status check timed out")
-	}
-	return cniCondition(corev1.ConditionUnknown, reasonError, err.Error())
-}
-
 func calicoCNICondition(ctx context.Context, client kubernetes.Interface, network *v1beta1.Network, hasWindowsNodes func() (*bool, <-chan struct{})) Condition {
-	node := daemonSetCNICondition(ctx, client, calicoNodeDaemonSet)
-	controllers := deploymentCNICondition(ctx, client, calicoControllersDeployment)
-
-	parts := []Condition{node}
-	required, known := windowsCalicoRequired(network, hasWindowsNodes)
-	switch {
-	case !known:
-		parts = append(parts, cniCondition(corev1.ConditionUnknown, reasonWindowsNodesUnknown, "Windows node count is not yet known"))
-	case required:
-		parts = append(parts, daemonSetCNICondition(ctx, client, calicoWindowsDaemonSet))
+	parts := []Condition{
+		daemonSetCNICondition(ctx, client, calicoNodeDaemonSet),
+		deploymentCNICondition(ctx, client, calicoControllersDeployment),
 	}
-	parts = append(parts, controllers)
+
+	// Check the state of the Windows DaemonSet, if applicable.
+	if network.Calico.Mode == v1beta1.CalicoModeVXLAN {
+		if hasWin, _ := hasWindowsNodes(); hasWin == nil {
+			parts = append(parts, cniCondition(corev1.ConditionUnknown, reasonWindowsNodesUnknown, "Windows node count is not yet known"))
+		} else if *hasWin {
+			parts = append(parts, daemonSetCNICondition(ctx, client, calicoWindowsDaemonSet))
+		}
+	}
+
 	return mergeCalicoConditions(parts)
-}
-
-// windowsCalicoRequired uses the Windows stack component's node counter.
-// A nil counter or a nil observation means the count is not known yet.
-// Status checks do not wait on the counter's changed channel.
-func windowsCalicoRequired(network *v1beta1.Network, hasWindowsNodes func() (*bool, <-chan struct{})) (required, known bool) {
-	if !calicoDeploysWindowsDaemonSet(network) {
-		return false, true
-	}
-	if hasWindowsNodes == nil {
-		return false, false
-	}
-	has, _ := hasWindowsNodes()
-	if has == nil {
-		return false, false
-	}
-	return *has, true
-}
-
-func calicoDeploysWindowsDaemonSet(network *v1beta1.Network) bool {
-	mode := v1beta1.CalicoModeVXLAN
-	if network != nil && network.Calico != nil && network.Calico.Mode != "" {
-		mode = network.Calico.Mode
-	}
-	return mode == v1beta1.CalicoModeVXLAN
 }
 
 func mergeCalicoConditions(parts []Condition) Condition {
@@ -131,24 +98,16 @@ func daemonSetCNICondition(ctx context.Context, client kubernetes.Interface, nam
 		return cniCondition(corev1.ConditionFalse, reasonNotFound, name+" DaemonSet not found")
 	}
 	if err != nil {
-		return apiErrorCondition(err)
+		return cniCondition(corev1.ConditionUnknown, reasonError, err.Error())
 	}
 
 	desired := ds.Status.DesiredNumberScheduled
 	available := ds.Status.NumberAvailable
-	updated := ds.Status.UpdatedNumberScheduled
-	message := fmt.Sprintf("%s DaemonSet reports %d/%d available, %d updated", name, available, desired, updated)
+	message := fmt.Sprintf("%s DaemonSet reports %d/%d available, %d updated", name, available, desired, ds.Status.UpdatedNumberScheduled)
 	if desired == 0 {
 		return cniCondition(corev1.ConditionUnknown, reasonNoScheduledPods, message)
 	}
-	if ds.Status.ObservedGeneration != ds.Generation {
-		return cniCondition(
-			corev1.ConditionUnknown,
-			reasonStaleGeneration,
-			fmt.Sprintf("%s DaemonSet has not observed generation %d (observed %d)", name, ds.Generation, ds.Status.ObservedGeneration),
-		)
-	}
-	if available != desired || updated != desired {
+	if available != desired {
 		return cniCondition(corev1.ConditionFalse, reasonNotReady, message)
 	}
 	return cniCondition(corev1.ConditionTrue, reasonAllReady, message)
@@ -160,30 +119,7 @@ func deploymentCNICondition(ctx context.Context, client kubernetes.Interface, na
 		return cniCondition(corev1.ConditionFalse, reasonNotFound, name+" Deployment not found")
 	}
 	if err != nil {
-		return apiErrorCondition(err)
-	}
-
-	if deploy.Status.ObservedGeneration != deploy.Generation {
-		return cniCondition(
-			corev1.ConditionFalse,
-			reasonNotReady,
-			fmt.Sprintf("%s Deployment has not observed generation %d (observed %d)", name, deploy.Generation, deploy.Status.ObservedGeneration),
-		)
-	}
-
-	replicas := int32(1)
-	if deploy.Spec.Replicas != nil {
-		replicas = *deploy.Spec.Replicas
-	}
-	updated := deploy.Status.UpdatedReplicas
-	available := deploy.Status.AvailableReplicas
-	total := deploy.Status.Replicas
-	if replicas <= 0 || updated != replicas || available != replicas || total != updated {
-		return cniCondition(
-			corev1.ConditionFalse,
-			reasonNotReady,
-			fmt.Sprintf("%s Deployment reports %d/%d updated, %d available, %d total", name, updated, replicas, available, total),
-		)
+		return cniCondition(corev1.ConditionUnknown, reasonError, err.Error())
 	}
 
 	for _, c := range deploy.Status.Conditions {

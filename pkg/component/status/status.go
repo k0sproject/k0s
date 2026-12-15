@@ -163,9 +163,7 @@ func (sh *statusHandler) probeWorkerAPI(ctx context.Context, status *K0sStatus) 
 	status.WorkerToAPIConnectionStatus = ProbeStatus{Success: true}
 }
 
-// setCNICondition reports managed CNI health from DaemonSet and Deployment status.
-// A CNI conf file on disk is not used: kubelet treats that file as enough to
-// mark the node Ready even when the CNI is not operational.
+// setCNICondition sets the CNIReady condition based on the status of the k0s-managed CNI workloads.
 func (sh *statusHandler) setCNICondition(ctx context.Context, status *K0sStatus) {
 	network := sh.Status.network.Load()
 	if network == nil {

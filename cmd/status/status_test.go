@@ -18,9 +18,9 @@ func TestPrintStatus_Conditions(t *testing.T) {
 
 	var buf bytes.Buffer
 	printStatus(&buf, &status.K0sStatus{
-		Version:                     "v1.34.0+k0s.0",
+		Version:                     "the version",
 		Pid:                         42,
-		Role:                        "controller",
+		Role:                        "the role",
 		Workloads:                   true,
 		SingleNode:                  true,
 		WorkerToAPIConnectionStatus: status.ProbeStatus{Success: true},
@@ -32,9 +32,9 @@ func TestPrintStatus_Conditions(t *testing.T) {
 		}},
 	}, "")
 
-	assert.Equal(t, `Version: v1.34.0+k0s.0
+	assert.Equal(t, `Version: the version
 Process ID: 42
-Role: controller
+Role: the role
 Workloads: true
 SingleNode: true
 Kube-api probing successful: true

@@ -4,14 +4,11 @@
 package status
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/k0sproject/k0s/internal/testutil"
 	"github.com/k0sproject/k0s/pkg/apis/k0s/v1beta1"
@@ -60,16 +57,6 @@ func TestKubeRouterCNIStatus(t *testing.T) {
 		assert.Equal(t, "kube-router DaemonSet reports 0/0 available, 0 updated", got.Message)
 	})
 
-	t.Run("zero desired beats a stale generation", func(t *testing.T) {
-		t.Parallel()
-		ds := kubeRouterDS(0, 0)
-		ds.Generation = 2
-		ds.Status.ObservedGeneration = 1
-		got := kubeRouterCondition(t, ds)
-		assert.Equal(t, corev1.ConditionUnknown, got.Status)
-		assert.Equal(t, reasonNoScheduledPods, got.Reason)
-	})
-
 	t.Run("not found", func(t *testing.T) {
 		t.Parallel()
 		got := kubeRouterCondition(t)
@@ -90,50 +77,6 @@ func TestKubeRouterCNIStatus(t *testing.T) {
 		assert.Equal(t, "apiserver unavailable", got.Message)
 	})
 
-	t.Run("stale generation", func(t *testing.T) {
-		t.Parallel()
-		ds := kubeRouterDS(1, 1)
-		ds.Generation = 2
-		ds.Status.ObservedGeneration = 1
-		got := kubeRouterCondition(t, ds)
-		assert.Equal(t, corev1.ConditionUnknown, got.Status)
-		assert.Equal(t, reasonStaleGeneration, got.Reason)
-		assert.Equal(t, "kube-router DaemonSet has not observed generation 2 (observed 1)", got.Message)
-	})
-
-	t.Run("timeout", func(t *testing.T) {
-		t.Parallel()
-		factory := testutil.NewFakeClientFactory()
-		factory.Client.PrependReactor("get", "daemonsets", func(k8stesting.Action) (bool, runtime.Object, error) {
-			return true, nil, context.DeadlineExceeded
-		})
-		got := reconciledCNIStatus(t, &Status{ControllerClientFactory: factory}, kubeRouterConfig())
-		assert.Equal(t, corev1.ConditionUnknown, got.Status)
-		assert.Equal(t, reasonTimeout, got.Reason)
-		assert.Equal(t, "CNI status check timed out", got.Message)
-	})
-
-	t.Run("canceled is an error, not a timeout", func(t *testing.T) {
-		t.Parallel()
-		factory := testutil.NewFakeClientFactory()
-		factory.Client.PrependReactor("get", "daemonsets", func(k8stesting.Action) (bool, runtime.Object, error) {
-			return true, nil, context.Canceled
-		})
-		got := reconciledCNIStatus(t, &Status{ControllerClientFactory: factory}, kubeRouterConfig())
-		assert.Equal(t, corev1.ConditionUnknown, got.Status)
-		assert.Equal(t, reasonError, got.Reason)
-		assert.Equal(t, context.Canceled.Error(), got.Message)
-	})
-
-	t.Run("old pods during rollout", func(t *testing.T) {
-		t.Parallel()
-		ds := kubeRouterDS(2, 2)
-		ds.Status.UpdatedNumberScheduled = 1
-		got := kubeRouterCondition(t, ds)
-		assert.Equal(t, corev1.ConditionFalse, got.Status)
-		assert.Equal(t, reasonNotReady, got.Reason)
-		assert.Equal(t, "kube-router DaemonSet reports 2/2 available, 1 updated", got.Message)
-	})
 }
 
 func TestCalicoCNIStatus(t *testing.T) {
@@ -201,13 +144,6 @@ func TestCalicoCNIStatus(t *testing.T) {
 		assert.Equal(t, "calico-node DaemonSet reports 0/1 available, 1 updated", got.Message)
 	})
 
-	t.Run("windows not found is ignored", func(t *testing.T) {
-		t.Parallel()
-		got := calicoCondition(t, "", new(false), calicoNodeDS(1, 1), calicoControllers(corev1.ConditionTrue))
-		assert.Equal(t, corev1.ConditionTrue, got.Status)
-		assert.NotContains(t, got.Message, calicoWindowsDaemonSet)
-	})
-
 	t.Run("windows not ready", func(t *testing.T) {
 		t.Parallel()
 		got := calicoCondition(t, "", new(true), calicoNodeDS(1, 1), calicoWindowsDS(1, 0), calicoControllers(corev1.ConditionTrue))
@@ -220,7 +156,7 @@ func TestCalicoCNIStatus(t *testing.T) {
 		t.Parallel()
 		got := calicoCondition(t, "", new(true), calicoNodeDS(1, 1), calicoWindowsDS(1, 1), calicoControllers(corev1.ConditionTrue))
 		assert.Equal(t, corev1.ConditionTrue, got.Status)
-		assert.Equal(t, "calico-node DaemonSet reports 1/1 available, 1 updated; calico-node-windows DaemonSet reports 1/1 available, 1 updated; calico-kube-controllers Deployment is available", got.Message)
+		assert.Equal(t, "calico-node DaemonSet reports 1/1 available, 1 updated; calico-kube-controllers Deployment is available; calico-node-windows DaemonSet reports 1/1 available, 1 updated", got.Message)
 	})
 
 	t.Run("controllers unknown", func(t *testing.T) {
@@ -254,39 +190,6 @@ func TestCalicoCNIStatus(t *testing.T) {
 		assert.NotContains(t, got.Message, calicoWindowsDaemonSet)
 	})
 
-	t.Run("controllers stale generation", func(t *testing.T) {
-		t.Parallel()
-		deploy := calicoControllers(corev1.ConditionTrue)
-		deploy.Generation = 3
-		deploy.Status.ObservedGeneration = 2
-		got := calicoCondition(t, "", new(false), calicoNodeDS(1, 1), deploy)
-		assert.Equal(t, corev1.ConditionFalse, got.Status)
-		assert.Equal(t, reasonNotReady, got.Reason)
-		assert.Equal(t, "calico-kube-controllers Deployment has not observed generation 3 (observed 2)", got.Message)
-	})
-
-	t.Run("controllers old replicas during rollout", func(t *testing.T) {
-		t.Parallel()
-		deploy := calicoControllers(corev1.ConditionTrue)
-		deploy.Status.UpdatedReplicas = 0
-		deploy.Status.AvailableReplicas = 1
-		got := calicoCondition(t, "", new(false), calicoNodeDS(1, 1), deploy)
-		assert.Equal(t, corev1.ConditionFalse, got.Status)
-		assert.Equal(t, reasonNotReady, got.Reason)
-		assert.Equal(t, "calico-kube-controllers Deployment reports 0/1 updated, 1 available, 1 total", got.Message)
-	})
-
-	t.Run("controllers old pods remain", func(t *testing.T) {
-		t.Parallel()
-		deploy := calicoControllers(corev1.ConditionTrue)
-		deploy.Status.Replicas = 2
-		deploy.Status.UpdatedReplicas = 1
-		deploy.Status.AvailableReplicas = 1
-		got := calicoCondition(t, "", new(false), calicoNodeDS(1, 1), deploy)
-		assert.Equal(t, corev1.ConditionFalse, got.Status)
-		assert.Equal(t, reasonNotReady, got.Reason)
-		assert.Equal(t, "calico-kube-controllers Deployment reports 1/1 updated, 1 available, 2 total", got.Message)
-	})
 }
 
 func TestCNIStatusHandler(t *testing.T) {
@@ -413,72 +316,6 @@ func TestCNIStatusHandler(t *testing.T) {
 		require.Len(t, got.Conditions, 1)
 		assert.Equal(t, corev1.ConditionTrue, got.Conditions[0].Status)
 	})
-
-	t.Run("worker probe and CNI check run together", func(t *testing.T) {
-		t.Parallel()
-
-		release := make(chan struct{})
-		var releaseOnce sync.Once
-		unblock := func() { releaseOnce.Do(func() { close(release) }) }
-		t.Cleanup(unblock)
-
-		var started sync.WaitGroup
-		started.Add(2)
-
-		factory := testutil.NewFakeClientFactory(kubeRouterDS(1, 1))
-		factory.Client.PrependReactor("get", "daemonsets", func(k8stesting.Action) (bool, runtime.Object, error) {
-			started.Done()
-			<-release
-			return false, nil, nil
-		})
-
-		st := &Status{
-			StatusInformation: K0sStatus{Workloads: true},
-			GetWorkerClientFactory: func() kubeutil.ClientFactoryInterface {
-				return &blockingClientFactory{started: &started, release: release}
-			},
-			ControllerClientFactory: factory,
-		}
-		reconcile(t, st, kubeRouterConfig())
-		require.NoError(t, st.Init(t.Context()))
-
-		done := make(chan statusResult, 1)
-		go func() {
-			rec := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodGet, "/status", nil)
-			st.httpserver.Handler.ServeHTTP(rec, req)
-			var got K0sStatus
-			err := json.Unmarshal(rec.Body.Bytes(), &got)
-			done <- statusResult{status: got, err: err}
-		}()
-
-		overlapped := make(chan struct{})
-		go func() {
-			started.Wait()
-			close(overlapped)
-		}()
-		select {
-		case <-overlapped:
-		case <-time.After(3 * time.Second):
-			t.Fatal("worker probe and CNI check did not run together")
-		}
-		unblock()
-
-		select {
-		case res := <-done:
-			require.NoError(t, res.err)
-			assert.Contains(t, res.status.WorkerToAPIConnectionStatus.Message, "stopped")
-			require.Len(t, res.status.Conditions, 1)
-			assert.Equal(t, corev1.ConditionTrue, res.status.Conditions[0].Status)
-		case <-time.After(3 * time.Second):
-			t.Fatal("status request did not finish")
-		}
-	})
-}
-
-type statusResult struct {
-	status K0sStatus
-	err    error
 }
 
 func kubeRouterCondition(t *testing.T, objects ...runtime.Object) Condition {
@@ -588,11 +425,14 @@ func clusterConfigWithCalico(mode v1beta1.CalicoMode) *v1beta1.ClusterConfig {
 }
 
 func calicoNet(mode v1beta1.CalicoMode) *v1beta1.Network {
-	n := &v1beta1.Network{Provider: constant.CNIProviderCalico}
+	calico := v1beta1.DefaultCalico()
 	if mode != "" {
-		n.Calico = &v1beta1.Calico{Mode: mode}
+		calico.Mode = mode
 	}
-	return n
+	return &v1beta1.Network{
+		Provider: constant.CNIProviderCalico,
+		Calico:   calico,
+	}
 }
 
 type failingClientFactory struct {
@@ -602,18 +442,6 @@ type failingClientFactory struct {
 
 func (f *failingClientFactory) GetClient() (kubernetes.Interface, error) {
 	return nil, f.err
-}
-
-type blockingClientFactory struct {
-	kubeutil.ClientFactoryInterface
-	started *sync.WaitGroup
-	release <-chan struct{}
-}
-
-func (f *blockingClientFactory) GetClient() (kubernetes.Interface, error) {
-	f.started.Done()
-	<-f.release
-	return nil, errors.New("stopped")
 }
 
 func windowsCounter(present *bool) func() (*bool, <-chan struct{}) {
