@@ -49,9 +49,8 @@ to large data centers. Share your use case and add yourself to the list of
 
 ## Commercial Support
 
-[Mirantis](https://www.mirantis.com/software/k0s/) offers technical support, professional services and training for k0s. The support subscriptions include, for example, prioritized support (Phone, Web, Email) and access to verified extensions on top of your k0s cluster.
-
-For any k0s inquiries, please contact us via email [info@k0sproject.io](mailto:info@k0sproject.io).
+See [Commercial support](commercial-support.md) for organizations that offer
+commercial support for k0s, and for how to get listed there.
 
 {%
     include-markdown "../README.md"
