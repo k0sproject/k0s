@@ -792,7 +792,6 @@ spec:
                               - address
                               - as
                               type: object
-                            minItems: 1
                             type: array
                           routerID:
                             description: |-
@@ -816,7 +815,6 @@ spec:
                             type: array
                         required:
                         - as
-                        - peers
                         - virtualIPs
                         type: object
                       enabled:

@@ -34,8 +34,7 @@ type BGPSpec struct {
 	SourceInterface string `json:"sourceInterface,omitempty"`
 
 	// Peers are the BGP peers that the virtual IPs are advertised to.
-	// +kubebuilder:validation:MinItems=1
-	Peers []BGPPeer `json:"peers"`
+	Peers []BGPPeer `json:"peers,omitempty"`
 
 	// AS is the autonomous system number of the controllers.
 	// +kubebuilder:validation:Minimum=1
