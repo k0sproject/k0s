@@ -5,7 +5,8 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 
 # Releases
 
-This page describes how we release and support the k0s project. [Mirantis Inc.](https://mirantis.com) can also provide [commercial support](commercial-support.md) for k0s.
+This page describes how we release and support the k0s project. For support
+offered by companies, see [Commercial support](commercial-support.md).
 
 ## Upstream Kubernetes release & support cycle
 
