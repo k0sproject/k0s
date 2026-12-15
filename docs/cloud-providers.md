@@ -40,6 +40,15 @@ Alternatively, k0s provides its own lightweight cloud provider that can be used 
 
 To enable this functionality, add the parameter `--enable-k0s-cloud-provider=true` to all controllers, and `--enable-cloud-provider=true` to all workers.
 
+The k0s cloud provider doesn't discover the `InternalIP` of nodes on its own. It
+reports the address provided by the kubelet. Since Kubernetes 1.29, the kubelet
+doesn't detect its address automatically when cloud provider support is enabled.
+Nodes without an `InternalIP` won't work properly, as essential cluster
+components rely on it. To restore the automatic detection, start the workers
+with `--kubelet-extra-args=--node-ip=0.0.0.0`, or `--node-ip=::` to prefer IPv6
+addresses. Alternatively, tell each worker its IP address explicitly via
+`--kubelet-extra-args=--node-ip=<IP address>`.
+
 Adding a static IP address to a node using `kubectl`:
 
 ```shell
