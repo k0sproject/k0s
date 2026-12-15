@@ -202,6 +202,9 @@ func (p *BGPPeer) Validate(path *field.Path) (errs field.ErrorList) {
 	for _, msg := range validation.IsValidPortNum(int(p.Port)) {
 		errs = append(errs, field.Invalid(path.Child("port"), p.Port, msg))
 	}
+	if len(p.Password) > 80 {
+		errs = append(errs, field.TooLong(path.Child("password"), "", 80))
+	}
 	return errs
 }
 

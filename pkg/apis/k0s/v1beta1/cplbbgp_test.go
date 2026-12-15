@@ -5,6 +5,7 @@ package v1beta1
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/k0sproject/k0s/internal/featuregate"
@@ -93,6 +94,9 @@ func TestBGPSpec_Validate(t *testing.T) {
 		{"unknown community", func(c *ControlPlaneLoadBalancingSpec) {
 			c.BGP.Communities = []string{"no-export-ever"}
 		}, "cplb.bgp.communities[0]: Invalid value"},
+		{"password too long", func(c *ControlPlaneLoadBalancingSpec) {
+			c.BGP.Peers[0].Password = strings.Repeat("x", 81)
+		}, "cplb.bgp.peers[0].password: Too long"},
 		{"extended next hop with an IPv4 peer", func(c *ControlPlaneLoadBalancingSpec) {
 			c.BGP.Peers[0].ExtendedNextHop = true
 		}, "cplb.bgp.peers[0].extendedNextHop: Invalid value"},
