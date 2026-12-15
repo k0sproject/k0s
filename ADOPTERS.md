@@ -61,7 +61,7 @@ When adding new adopters, please adhere roughly to the following format:
   Project: k0s support<br>
   Mirantis provides support for various customers utilizing k0s in their
   production environments and k0s is included in a number of Mirantis products
-  such as MKE.
+  such as MKE and k0rdent.
 
 * [National Astronomical Observatory for Japan](https://subarutelescope.org)<br>
   Project: Providing compute nodes in telemetry HPC cluster<br>
