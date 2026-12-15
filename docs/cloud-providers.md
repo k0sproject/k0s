@@ -47,7 +47,9 @@ Nodes without an `InternalIP` won't work properly, as essential cluster
 components rely on it. To restore the automatic detection, start the workers
 with `--kubelet-extra-args=--node-ip=0.0.0.0`, or `--node-ip=::` to prefer IPv6
 addresses. Alternatively, tell each worker its IP address explicitly via
-`--kubelet-extra-args=--node-ip=<IP address>`.
+`--kubelet-extra-args=--node-ip=<IP address>`. None of this is necessary in
+[dual-stack](dual-stack.md) clusters, in which k0s passes both IP addresses of a
+node to the kubelet by itself.
 
 Adding a static IP address to a node using `kubectl`:
 
