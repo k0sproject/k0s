@@ -5,12 +5,28 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 
 # Commercial support
 
-Commercial support for k0s if offered by [Mirantis Inc.](https://mirantis.com).
+k0s is an open source project maintained by its community. The project itself
+doesn't sell support. For community help, see [Join the
+Community](README.md#join-the-community).
 
-Mirantis can provide various different levels of support starting from DevCare (9-to-5) all the way to OpsCare+ with fully managed service.
+The organizations below offer commercial support for k0s. They are listed in
+alphabetical order. A listing is not an endorsement by the k0s project.
 
-On top of our normal [release and support](releases.md) model our commercial customers have access to critical security patches even for released versions that fall outside of the Open Source maintained releases.[^1] Commercial support also includes support for k0s related tooling such as [k0sctl](https://github.com/k0sproject/k0sctl).
+| Organization                                       | Offering                                                          |
+|----------------------------------------------------|-------------------------------------------------------------------|
+| [Mirantis](https://www.mirantis.com/software/k0s/) | Support subscriptions, professional services and training for k0s |
 
-If you are interested in commercial support for k0s check out our [support description](https://www.mirantis.com/support/enterprise-support-options/) and please [contact us](https://www.mirantis.com/contact/) for further details.
+## Add your organization
 
-[^1]: This is assuming there is a compatible release of upstream project with the fix
+Any organization that offers commercial support for k0s can be listed here. [Open
+a pull request](contributors/github_workflow.md) that adds a row to the table, in
+alphabetical order, with:
+
+- The organization's name, linked to a public page that describes its k0s
+  support.
+- One factual sentence about what is offered, without promotional wording or
+  comparisons to other organizations.
+
+The same rules apply to every organization. Before adding an entry, maintainers
+check that the linked page describes k0s support. Entries whose link no longer
+does may be removed.
