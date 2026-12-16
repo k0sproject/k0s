@@ -47,12 +47,12 @@ require (
 	github.com/vishvananda/netlink v1.3.1
 	github.com/vmware-tanzu/sonobuoy v0.57.3
 	github.com/zcalusic/sysinfo v1.1.3
-	go.etcd.io/etcd/api/v3 v3.6.17
-	go.etcd.io/etcd/client/pkg/v3 v3.6.17
-	go.etcd.io/etcd/client/v3 v3.6.17
-	go.etcd.io/etcd/etcdutl/v3 v3.6.17
+	go.etcd.io/etcd/api/v3 v3.6.18
+	go.etcd.io/etcd/client/pkg/v3 v3.6.18
+	go.etcd.io/etcd/client/v3 v3.6.18
+	go.etcd.io/etcd/etcdutl/v3 v3.6.18
 	go.uber.org/zap v1.28.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/mod v0.42.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0
@@ -251,9 +251,9 @@ require (
 	github.com/xrash/smetrics v0.0.0-20240521201337-686a1a2994c1 // indirect
 	github.com/zmap/zcrypto v0.0.0-20230310154051-c8b263fd8300 // indirect
 	github.com/zmap/zlint/v3 v3.5.0 // indirect
-	go.etcd.io/bbolt v1.4.3 // indirect
-	go.etcd.io/etcd/pkg/v3 v3.6.17 // indirect
-	go.etcd.io/etcd/server/v3 v3.6.17 // indirect
+	go.etcd.io/bbolt v1.4.4 // indirect
+	go.etcd.io/etcd/pkg/v3 v3.6.18 // indirect
+	go.etcd.io/etcd/server/v3 v3.6.18 // indirect
 	go.etcd.io/raft/v3 v3.6.0 // indirect
 	go.opencensus.io v0.24.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
@@ -271,7 +271,7 @@ require (
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/exp v0.0.0-20251219203646-944ab1f22d93 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
