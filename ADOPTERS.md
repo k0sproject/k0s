@@ -34,6 +34,10 @@ When adding new adopters, please adhere roughly to the following format:
   Defense Unicorns uses k0s to provide a lightweight and production ready
   Kubernetes distribution to mission and critical environments.
 
+* [GameServerKings](https://www.gameserverkings.com/)<br>
+  Project: Kubernetes infrastructure for GameServerKings<br>
+  GameServerKings uses k0s to run Kubernetes clusters.
+
 * [k0smotron](https://k0smotron.io/)<br>
   Project: Managing hosted k0s clusters and full Cluster API provider for k0s<br>
   K0smotron focuses on managing hosted k0s clusters within an existing
