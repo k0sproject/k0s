@@ -66,7 +66,7 @@ func (m *Manager) EnsureCA(name, cn string, expiry time.Duration) error {
 		// k0s won't re-issue an existing CA, so refuse to go on if it's expired.
 		cert, err := certinfo.ParseCertificateFile(certFile)
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to parse CA certificate %s: %w", certFile, err)
 		}
 		return checkNotExpired(certFile, cert.NotAfter, time.Now())
 	}
