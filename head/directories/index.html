@@ -3181,8 +3181,21 @@ written with mode <code>0600</code>.</p>
 <td>Unix socket exposing local status to <code>k0s status</code> and similar commands.</td>
 <td>(process umask)</td>
 </tr>
+<tr>
+<td><code>&lt;run-dir&gt;/etcd/</code></td>
+<td>Directory of the embedded etcd's client socket, owned by the etcd user.</td>
+<td><code>0755</code></td>
+</tr>
+<tr>
+<td><code>&lt;run-dir&gt;/etcd/localhost:2379</code></td>
+<td>TLS unix socket of the embedded etcd. k0s components connect to etcd through it.¹</td>
+<td><code>0666</code></td>
+</tr>
 </tbody>
 </table>
+<p>¹ The name is not a TCP address. Tools on the node can connect to etcd at
+<code>unixs://&lt;run-dir&gt;/etcd/localhost:2379</code> with the etcd client certificates. See
+<a href="../configuration/#specstorageetcdextraargs-client-urls">etcd client URLs</a>.</p>
 <p>The run directory is intentionally outside the data directory so that on
 systems where <code>/run</code> is a tmpfs, runtime state is cleared on reboot while
 persistent state under <code>&lt;data-dir&gt;</code> survives.</p>

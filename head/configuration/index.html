@@ -3664,6 +3664,51 @@ k0sctl</a> and the <a href="https://github.com/k0sproject/k0sctl/blob/main/READM
 </tr>
 </tbody>
 </table>
+<h4 id="specstorageetcdextraargs-client-urls"><code>spec.storage.etcd.extraArgs</code> client URLs<a class="headerlink" href="#specstorageetcdextraargs-client-urls" title="Permanent link">#</a></h4>
+<p>k0s components on a controller, including kube-apiserver, connect to the local
+etcd member over a TLS unix socket. See <a href="../directories/#run-directory-layout">Run directory
+layout</a> for its path. By default, etcd also
+listens on <code>https://127.0.0.1:2379</code>, so that existing local tools that connect
+to it keep working.</p>
+<div class="admonition warning">
+<p class="admonition-title">Deprecated</p>
+<p>The default <code>https://127.0.0.1:2379</code> listener will be removed in a future
+release. Move local tools to the unix socket, or configure the TCP listener
+explicitly, as shown below.</p>
+</div>
+<p>You can set etcd's <code>listen-client-urls</code> and <code>advertise-client-urls</code> in
+<code>etcd.extraArgs</code>. Your values replace the defaults, and k0s adds the socket URL
+to them, even if you don't list it.</p>
+<p>To keep the TCP listener after the default is removed, configure it
+explicitly:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">storage</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">etcd</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">extraArgs</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">listen-client-urls</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://127.0.0.1:2379</span>
+<span class="w">        </span><span class="nt">advertise-client-urls</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://127.0.0.1:2379</span>
+</code></pre></div>
+<p>To drop the TCP listener now, set both flags to the socket URL only. This
+example uses the socket path of k0s running as root:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">storage</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">etcd</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">extraArgs</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">listen-client-urls</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">unixs:///run/k0s/etcd/localhost:2379</span>
+<span class="w">        </span><span class="nt">advertise-client-urls</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">unixs:///run/k0s/etcd/localhost:2379</span>
+</code></pre></div>
+<p><strong>Note</strong>: etcd doesn't create directories for unix socket URLs. The parent
+directory of any additional unix socket in <code>listen-client-urls</code> must exist and
+be writable by the etcd user (<code>spec.installConfig.users.etcdUser</code>).</p>
+<div class="admonition warning">
+<p class="admonition-title">Client URLs in rawArgs</p>
+<p>Set client URLs in <code>etcd.extraArgs</code>, not in <code>etcd.rawArgs</code>. k0s doesn't
+merge <code>etcd.rawArgs</code>, so <code>--listen-client-urls</code> there replaces the socket
+URL and etcd stops listening on the socket. k0s components, including
+kube-apiserver, connect to etcd only through the socket, so the controller
+doesn't start. The same happens with <code>--config-file</code>, because etcd then
+ignores all other flags.</p>
+</div>
 <h4 id="specstorageetcdexternalcluster"><code>spec.storage.etcd.externalCluster</code><a class="headerlink" href="#specstorageetcdexternalcluster" title="Permanent link">#</a></h4>
 <p>k0s can also work with an externally managed Etcd cluster. If this is configured, k0s will NOT set up etcd, it has to be managed manually.</p>
 <table>
