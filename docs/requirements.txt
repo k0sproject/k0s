@@ -1,5 +1,5 @@
 babel==2.19.0
-backrefs==8.3.1
+backrefs==8.3.2
 bracex==3.2.4
 certifi==2026.11.20
 charset-normalizer==3.4.7
