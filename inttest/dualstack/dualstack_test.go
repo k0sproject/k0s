@@ -38,6 +38,7 @@ type DualstackSuite struct {
 
 	client        *kubernetes.Clientset
 	cni           string
+	calicoMode    string
 	defaultIPv6   bool
 	dynamicConfig bool
 }
@@ -147,7 +148,11 @@ func (s *DualstackSuite) SetupSuite() {
 	s.Require().True(isDockerIPv6Enabled, "Please enable IPv6 in docker before running this test")
 	s.BootlooseSuite.SetupSuite()
 
-	k0sConfig := k0sConfigWithCalicoDualStack
+	var k0sConfig string
+	if s.cni == "calico" {
+		s.T().Log("Using calico in", s.calicoMode, "mode")
+		k0sConfig = fmt.Sprintf(k0sConfigWithCalicoDualStack, s.calicoMode)
+	}
 	if s.cni == "kuberouter" {
 		s.T().Log("Using kube-router network")
 		var ipAddress string
@@ -298,7 +303,12 @@ func TestDualStack(t *testing.T) {
 			WorkerCount:     2,
 		},
 		cni:           "calico",
+		calicoMode:    "bird",
 		dynamicConfig: strings.Contains(target, "dynamicconfig"),
+	}
+
+	if strings.Contains(target, "vxlan") {
+		s.calicoMode = "vxlan"
 	}
 
 	if strings.Contains(target, "kuberouter") {
@@ -317,7 +327,7 @@ spec:
       mode: ipvs
     provider: calico
     calico:
-      mode: "bird"
+      mode: %q
     dualStack:
       enabled: true
       IPv6podCIDR: "fd00::/108"
