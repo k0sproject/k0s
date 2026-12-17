@@ -301,9 +301,10 @@ func (c *Command) Start(ctx context.Context, nodeName apitypes.NodeName, kubelet
 			LogLevel:             c.LogLevels.Kubelet,
 			Labels:               c.Labels,
 			Taints:               c.Taints,
-			ExtraArgs:            kubeletExtraArgs,
-			DualStackEnabled:     workerConfig.DualStackEnabled,
-			PrimaryAddressFamily: workerConfig.PrimaryAddressFamily,
+			ExtraArgs:               kubeletExtraArgs,
+			DualStackEnabled:        workerConfig.DualStackEnabled,
+			K0sCloudProviderEnabled: workerConfig.K0sCloudProviderEnabled,
+			PrimaryAddressFamily:    workerConfig.PrimaryAddressFamily,
 		})
 
 	(&platformSpecificComponents{

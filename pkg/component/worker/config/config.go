@@ -26,9 +26,10 @@ type Profile struct {
 	NodeLocalLoadBalancing *v1beta1.NodeLocalLoadBalancing
 	Konnectivity           Konnectivity
 	PauseImage             *v1beta1.ImageSpec
-	DualStackEnabled       bool
-	AutopilotDisabled      bool
-	PrimaryAddressFamily   v1beta1.PrimaryAddressFamilyType
+	DualStackEnabled        bool
+	AutopilotDisabled       bool
+	K0sCloudProviderEnabled bool
+	PrimaryAddressFamily    v1beta1.PrimaryAddressFamilyType
 }
 
 func (p *Profile) DeepCopy() *Profile {
@@ -144,9 +145,10 @@ func forEachConfigMapEntry(profile *Profile, f func(fieldName string, ptr any)) 
 		"nodeLocalLoadBalancing": &profile.NodeLocalLoadBalancing,
 		"konnectivity":           &profile.Konnectivity,
 		"pauseImage":             &profile.PauseImage,
-		"dualStackEnabled":       &profile.DualStackEnabled,
-		"autopilotDisabled":      &profile.AutopilotDisabled,
-		"primaryAddressFamily":   &profile.PrimaryAddressFamily,
+		"dualStackEnabled":        &profile.DualStackEnabled,
+		"autopilotDisabled":       &profile.AutopilotDisabled,
+		"k0sCloudProviderEnabled": &profile.K0sCloudProviderEnabled,
+		"primaryAddressFamily":    &profile.PrimaryAddressFamily,
 	} {
 		f(fieldName, ptr)
 	}
