@@ -14,12 +14,12 @@ To make it work, just put files to the `<data-dir>/pki` and `<data-dir>/pki/etcd
 export LIFETIME=365
 mkdir -p /var/lib/k0s/pki/etcd
 cd /var/lib/k0s/pki
-openssl genrsa -out ca.key 2048
+openssl genrsa -out ca.key 4096
 openssl req -x509 -new -nodes -key ca.key -sha256 -days $LIFETIME -out ca.crt -subj "/CN=Custom CA"
-openssl genrsa -out sa.key 2048
+openssl genrsa -out sa.key 3072
 openssl rsa -in sa.key -outform PEM -pubout -out sa.pub
 cd ./etcd
-openssl genrsa -out ca.key 2048
+openssl genrsa -out ca.key 4096
 openssl req -x509 -new -nodes -key ca.key -sha256 -days $LIFETIME -out ca.crt -subj "/CN=Custom CA"
 ```
 
