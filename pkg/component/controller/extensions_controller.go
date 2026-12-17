@@ -531,6 +531,7 @@ func (cr *ChartReconciler) updateOrInstallChart(ctx context.Context, chart helmv
 				chart.Spec.Namespace,
 				chart.Spec.YamlValues(),
 				timeout,
+				int(chart.Spec.HistoryMax),
 				status == common.StatusUninstalled,
 			)
 			if err != nil {
@@ -569,6 +570,7 @@ func (cr *ChartReconciler) updateOrInstallChart(ctx context.Context, chart helmv
 			chart.Status.Namespace,
 			chart.Spec.YamlValues(),
 			timeout,
+			int(chart.Spec.HistoryMax),
 			chart.Spec.ShouldForceUpgrade(),
 		)
 		if err != nil {
