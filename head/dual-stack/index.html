@@ -3201,14 +3201,12 @@ per cluster and 256 IPs per node.</p>
 <span class="w">      </span><span class="nt">IPv6serviceCIDR</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">fd01::/108</span>
 </code></pre></div>
 <h2 id="using-calico-as-the-cni-provider">Using Calico as the CNI provider<a class="headerlink" href="#using-calico-as-the-cni-provider" title="Permanent link">#</a></h2>
-<p>Calico does not support IPv6 tunneling in the default <code>vxlan</code> mode, so if you
-prefer to use Calico as your CNI provider, make sure to select <code>bird</code> mode. Use
+<p>Calico supports dual-stack in both <code>vxlan</code> (the default) and <code>bird</code> mode. The
+IPv6 pool uses VXLAN in <code>vxlan</code> mode, and native routing in <code>bird</code> mode. Use
 the following example configuration:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">spec</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">network</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">provider</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">calico</span>
-<span class="w">    </span><span class="nt">calico</span><span class="p">:</span>
-<span class="w">      </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">bird</span>
 <span class="w">    </span><span class="nt">podCIDR</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">10.244.0.0/16</span>
 <span class="w">    </span><span class="nt">serviceCIDR</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">10.96.0.0/12</span>
 <span class="w">    </span><span class="nt">dualStack</span><span class="p">:</span>
