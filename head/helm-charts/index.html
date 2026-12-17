@@ -3373,6 +3373,7 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 <span class="w">  </span><span class="nt">chartName</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prometheus-community/prometheus</span>
 <span class="w">  </span><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="s">"14.6.1"</span>
 <span class="w">  </span><span class="nt">namespace</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">default</span>
+<span class="w">  </span><span class="nt">historyMax</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">10</span>
 <span class="w">  </span><span class="nt">values</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">|</span>
 <span class="w">    </span><span class="no">alertmanager:</span>
 <span class="w">      </span><span class="no">persistentVolume:</span>
@@ -3421,6 +3422,11 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 <td><code>timeout</code></td>
 <td><code>10m</code></td>
 <td>Timeout to wait for release install</td>
+</tr>
+<tr>
+<td><code>historyMax</code></td>
+<td><code>0</code></td>
+<td>Maximum number of Helm release revisions to retain; <code>0</code> disables the limit</td>
 </tr>
 <tr>
 <td><code>forceUpgrade</code></td>
