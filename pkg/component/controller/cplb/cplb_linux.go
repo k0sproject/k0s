@@ -62,10 +62,10 @@ type Keepalived struct {
 
 // Init extracts the needed binaries and creates the directories
 func (k *Keepalived) Init(_ context.Context) error {
+	k.log = logrus.WithField("component", "CPLB")
 	if k.Config == nil {
 		return nil
 	}
-	k.log = logrus.WithField("component", "CPLB")
 
 	var err error
 	k.uid, err = users.LookupUID(constant.KeepalivedUser)
