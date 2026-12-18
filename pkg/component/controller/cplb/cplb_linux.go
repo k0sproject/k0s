@@ -99,7 +99,7 @@ func (k *Keepalived) Start(ctx context.Context) error {
 		}
 	}
 
-	if !k.Config.DisableLoadBalancer && (len(k.Config.VRRPInstances) > 0 || len(k.Config.VirtualServers) > 0) {
+	if !k.Config.DisableLoadBalancer {
 		k.log.Info("Starting CPLB reconciler")
 		updateCh := make(chan struct{}, 1)
 		k.reconciler = NewCPLBReconciler(k.KubeConfigPath, k.APIPort, updateCh)
@@ -119,7 +119,6 @@ func (k *Keepalived) Start(ctx context.Context) error {
 
 	if len(k.Config.VirtualServers) > 0 {
 		k.keepalivedConfig.IPVSLoadBalancer = true
-
 	}
 
 	// In order to make the code simpler, we always create the keepalived template
@@ -165,8 +164,6 @@ func (k *Keepalived) Start(ctx context.Context) error {
 			if err != nil {
 				return fmt.Errorf("failed to parse keepalived template: %w", err)
 			}
-			// With the default template at this point this generates an empty file, but not be true
-			// with user provided templates.
 			if err := k.generateTemplate(templ, k.virtualServersFilePath); err != nil {
 				return fmt.Errorf("failed to generate keepalived template: %w", err)
 			}
@@ -361,7 +358,6 @@ func (*Keepalived) getLinkAddresses(link netlink.Link) ([]netlink.Addr, []string
 func (k *Keepalived) setVirtualIPAddressLabels() error {
 	for _, vrrp := range k.Config.VRRPInstances {
 		for _, vip := range vrrp.VirtualIPs {
-			// Only set labels for IPv6 addresses
 			ipAddr, _, err := net.ParseCIDR(vip)
 			if err != nil {
 				return fmt.Errorf("failed to parse CIDR %s: %w", vip, err)
@@ -530,8 +526,6 @@ func (k *Keepalived) getTemplate(path string, defaultTempl string, name string) 
 
 // keepalivedConfig contains all the information required by the
 // KeepalivedConfigTemplate.
-// Right now this struct doesn't make sense right now but we need this for the
-// future virtual_server support.
 type keepalivedConfig struct {
 	VRRPInstances    []k0sAPI.VRRPInstance
 	VirtualServers   []k0sAPI.VirtualServer
