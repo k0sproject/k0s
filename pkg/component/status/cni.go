@@ -43,8 +43,17 @@ func cniCondition(status corev1.ConditionStatus, reason, message string) Conditi
 }
 
 func calicoCNICondition(ctx context.Context, client kubernetes.Interface, network *v1beta1.Network, hasWindowsNodes func() (*bool, <-chan struct{})) Condition {
+	node := daemonSetCNICondition(ctx, client, calicoNodeDaemonSet)
+
+	// Without workers, calico-kube-controllers can't be scheduled either, so
+	// its pending pod says nothing about the network. Report the same as for
+	// kube-router.
+	if node.Reason == reasonNoScheduledPods {
+		return node
+	}
+
 	parts := []Condition{
-		daemonSetCNICondition(ctx, client, calicoNodeDaemonSet),
+		node,
 		deploymentCNICondition(ctx, client, calicoControllersDeployment),
 	}
 

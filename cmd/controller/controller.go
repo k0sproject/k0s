@@ -462,6 +462,7 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 		},
 		Socket:                  c.K0sVars.StatusSocketPath,
 		ControllerClientFactory: adminClientFactory,
+		NetworkProviderDisabled: slices.Contains(flags.DisableComponents, constant.NetworkProviderComponentName),
 		HasWindowsNodes:         hasWindowsNodes,
 	}
 	if controllerMode.WorkloadsEnabled() {

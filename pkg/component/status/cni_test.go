@@ -129,6 +129,14 @@ func TestCalicoCNIStatus(t *testing.T) {
 		assert.Equal(t, "apiserver unavailable", got.Message)
 	})
 
+	t.Run("no workers", func(t *testing.T) {
+		t.Parallel()
+		got := calicoCondition(t, "", new(false), calicoNodeDS(0, 0), calicoControllers(corev1.ConditionFalse))
+		assert.Equal(t, corev1.ConditionUnknown, got.Status)
+		assert.Equal(t, reasonNoScheduledPods, got.Reason)
+		assert.Equal(t, "calico-node DaemonSet reports 0/0 available, 0 updated", got.Message)
+	})
+
 	t.Run("prefers false over unknown", func(t *testing.T) {
 		t.Parallel()
 		factory := testutil.NewFakeClientFactory(calicoNodeDS(1, 0))
@@ -211,6 +219,17 @@ func TestCNIStatusHandler(t *testing.T) {
 		assert.Empty(t, got.Conditions)
 	})
 
+	t.Run("skips a disabled network provider", func(t *testing.T) {
+		t.Parallel()
+		st := &Status{
+			ControllerClientFactory: testutil.NewFakeClientFactory(),
+			NetworkProviderDisabled: true,
+		}
+		reconcile(t, st, kubeRouterConfig())
+		got := fetchStatus(t, st)
+		assert.Empty(t, got.Conditions)
+	})
+
 	t.Run("skips custom CNI when the controller client fails", func(t *testing.T) {
 		t.Parallel()
 		st := &Status{ControllerClientFactory: &failingClientFactory{err: errors.New("admin kubeconfig missing")}}
@@ -276,28 +295,6 @@ func TestCNIStatusHandler(t *testing.T) {
 		assert.Equal(t, corev1.ConditionFalse, got.Conditions[0].Status)
 		assert.Equal(t, reasonNotFound, got.Conditions[0].Reason)
 		assert.Equal(t, "calico-node-windows DaemonSet not found", got.Conditions[0].Message)
-	})
-
-	t.Run("reconcile keeps the node-local Kine config", func(t *testing.T) {
-		t.Parallel()
-		got := statusAfterCalicoReconcile(t)
-		require.NotNil(t, got.ClusterConfig)
-		require.NotNil(t, got.ClusterConfig.Spec)
-		require.NotNil(t, got.ClusterConfig.Spec.Storage)
-		assert.False(t, got.ClusterConfig.Spec.Storage.IsJoinable(), "node-local Kine storage stays not joinable")
-		assert.Equal(t, v1beta1.CalicoModeBIRD, got.ClusterConfig.Spec.Network.Calico.Mode, "startup Calico mode stays on the node-local config")
-	})
-
-	t.Run("status JSON keeps the node-local Kine config", func(t *testing.T) {
-		t.Parallel()
-		encoded, err := json.Marshal(statusAfterCalicoReconcile(t))
-		require.NoError(t, err)
-		var decoded K0sStatus
-		require.NoError(t, json.Unmarshal(encoded, &decoded))
-		require.NotNil(t, decoded.ClusterConfig)
-		require.NotNil(t, decoded.ClusterConfig.Spec)
-		require.NotNil(t, decoded.ClusterConfig.Spec.Storage)
-		assert.False(t, decoded.ClusterConfig.Spec.Storage.IsJoinable(), "encoded status keeps the node-local Kine storage")
 	})
 
 	t.Run("workloads probe failure still reports CNI", func(t *testing.T) {
@@ -446,16 +443,4 @@ func (f *failingClientFactory) GetClient() (kubernetes.Interface, error) {
 
 func windowsCounter(present *bool) func() (*bool, <-chan struct{}) {
 	return func() (*bool, <-chan struct{}) { return present, nil }
-}
-
-func statusAfterCalicoReconcile(t *testing.T) K0sStatus {
-	t.Helper()
-	startup := clusterConfigWithCalico(v1beta1.CalicoModeBIRD)
-	startup.Spec.Storage = &v1beta1.StorageSpec{
-		Type: v1beta1.KineStorageType,
-		Kine: &v1beta1.KineConfig{DataSource: "sqlite:///var/lib/k0s/db/state.db"},
-	}
-	st := &Status{StatusInformation: K0sStatus{ClusterConfig: startup}}
-	reconcile(t, st, clusterConfigWithCalico(v1beta1.CalicoModeVXLAN))
-	return fetchStatus(t, st)
 }

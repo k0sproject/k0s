@@ -35,6 +35,9 @@ type Status struct {
 	httpserver              http.Server
 	GetWorkerClientFactory  func() kubeutil.ClientFactoryInterface
 	ControllerClientFactory kubeutil.ClientFactoryInterface
+	// NetworkProviderDisabled is set when k0s doesn't deploy the network
+	// provider, so there is no k0s-managed CNI to report on.
+	NetworkProviderDisabled bool
 	// HasWindowsNodes is the Windows stack counter. A nil bool means the count is not known yet.
 	HasWindowsNodes func() (*bool, <-chan struct{})
 	network         atomic.Pointer[v1beta1.Network]
@@ -139,7 +142,7 @@ func (sh *statusHandler) getCurrentStatus(ctx context.Context) K0sStatus {
 	if status.Workloads {
 		wg.Go(func() { sh.probeWorkerAPI(ctx, &status) })
 	}
-	if sh.Status.ControllerClientFactory != nil {
+	if sh.Status.ControllerClientFactory != nil && !sh.Status.NetworkProviderDisabled {
 		wg.Go(func() { sh.setCNICondition(ctx, &status) })
 	}
 	wg.Wait()
