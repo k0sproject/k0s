@@ -147,7 +147,7 @@ func (k *Keepalived) Start(ctx context.Context) error {
 		args = append(args, "--dump-conf")
 	}
 
-	k.log.Infoln("Starting keepalived")
+	k.log.Info("Starting keepalived")
 	k.supervisor = &supervisor.Supervisor{
 		Name:    "keepalived",
 		BinPath: k.executablePath,
@@ -208,7 +208,7 @@ func (k *Keepalived) Stop() error {
 			if _, ok := errors.AsType[*netlink.LinkNotFoundError](err); ok {
 				return nil
 			}
-			k.log.Errorf("failed to get link by name %s. Attempting to delete it anyway: %v", dummyLinkName, err)
+			k.log.WithError(err).Errorf("Failed to get link by name %s, attempting to delete it anyway", dummyLinkName)
 			link = &netlink.Dummy{
 				LinkAttrs: netlink.LinkAttrs{
 					Name: dummyLinkName,
@@ -233,9 +233,9 @@ func (k *Keepalived) configureDummy() error {
 	}
 
 	if len(vips) > 0 {
-		k.log.Infof("Creating dummy interface")
+		k.log.Info("Creating dummy interface")
 		if err := k.ensureDummyInterface(dummyLinkName); err != nil {
-			k.log.Errorf("failed to create dummy interface: %v", err)
+			k.log.WithError(err).Error("Failed to create dummy interface")
 		}
 		// If the dummy interface fails, attempt to define the addresses just
 		// in case.
@@ -410,7 +410,7 @@ func (k *Keepalived) watchReconcilerUpdatesReverseProxy(ctx context.Context) {
 	k.log.Info("Waiting for the first cplb-reconciler update")
 	select {
 	case <-ctx.Done():
-		k.log.Error("context canceled while starting the reverse proxy")
+		k.log.WithError(context.Cause(ctx)).Error("Context canceled while starting the reverse proxy")
 	case <-k.updateCh:
 	}
 	k.setProxyRoutes()
@@ -427,7 +427,7 @@ func (k *Keepalived) setProxyRoutes() {
 	}
 
 	if len(routes) == 0 {
-		k.log.Error("No API servers available, leave previous configuration")
+		k.log.Warn("No healthy API servers found, keeping the previous proxy routes")
 		return
 	}
 	k.proxy.SetRoutes(fmt.Sprintf(":%d", k.Config.UserSpaceProxyPort), routes)
@@ -522,7 +522,7 @@ func (k *Keepalived) watchReconcilerUpdatesKeepalived(ctx context.Context, templ
 	process := k.supervisor.GetProcess()
 	for i := 0; process == nil; i++ {
 		if i > 3 {
-			k.log.Error("failed to start keepalived, supervisor process is nil")
+			k.log.Error("Failed to start keepalived, supervisor process is nil")
 			return
 		}
 		k.log.Info("Waiting for keepalived to start")
@@ -535,21 +535,21 @@ func (k *Keepalived) watchReconcilerUpdatesKeepalived(ctx context.Context, templ
 		process = k.supervisor.GetProcess()
 	}
 
-	k.log.Info("started watching cplb-reconciler updates")
+	k.log.Info("Started watching cplb-reconciler updates")
 	for range k.updateCh {
 		k.keepalivedConfig.RealServers = k.reconciler.GetIPs()
-		k.log.Infof("cplb-reconciler update, got %s", k.keepalivedConfig.RealServers)
+		k.log.Infof("Got cplb-reconciler update: %s", k.keepalivedConfig.RealServers)
 		if err := k.generateTemplate(templ, k.virtualServersFilePath); err != nil {
-			k.log.Errorf("failed to generate keepalived template: %v", err)
+			k.log.WithError(err).Error("Failed to generate keepalived template")
 			continue
 		}
 
 		process := k.supervisor.GetProcess()
 		if err := process.Signal(syscall.SIGHUP); err != nil {
-			k.log.Errorf("failed to send SIGHUP to keepalived: %v", err)
+			k.log.WithError(err).Error("Failed to send SIGHUP to keepalived")
 		}
 	}
-	k.log.Info("stopped watching cplb-reconciler updates")
+	k.log.Info("Stopped watching cplb-reconciler updates")
 }
 
 // escapeSingleQuotes escapes single quotes in a string for use in the keepalived
