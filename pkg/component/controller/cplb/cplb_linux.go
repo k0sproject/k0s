@@ -189,6 +189,11 @@ func (k *Keepalived) Start(ctx context.Context) error {
 // Stops keepalived and cleans up the virtual IPs. This is done so that if the
 // k0s controller is stopped, it can still reach the other APIservers on the VIP
 func (k *Keepalived) Stop() error {
+	// Start returned early without starting anything.
+	if k.supervisor == nil {
+		return nil
+	}
+
 	if k.reconciler != nil {
 		k.log.Info("Stopping cplb-reconciler")
 		k.reconciler.Stop()
