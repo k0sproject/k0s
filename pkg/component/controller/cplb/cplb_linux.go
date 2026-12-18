@@ -169,7 +169,7 @@ func (k *Keepalived) Start(ctx context.Context) error {
 			}
 			go func() {
 				defer close(reconcilerDone)
-				k.watchReconcilerUpdatesKeepalived(templ)
+				k.watchReconcilerUpdatesKeepalived(ctx, templ)
 			}()
 		} else {
 			if err := k.startReverseProxy(); err != nil {
@@ -474,7 +474,7 @@ func (k *Keepalived) proxyTarget(vip net.IP) []string {
 	return []string{"-j", "REDIRECT", "--to-port", port}
 }
 
-func (k *Keepalived) watchReconcilerUpdatesKeepalived(templ *template.Template) {
+func (k *Keepalived) watchReconcilerUpdatesKeepalived(ctx context.Context, templ *template.Template) {
 	// Wait for the supervisor to start keepalived before
 	// watching for endpoint changes
 	process := k.supervisor.GetProcess()
@@ -484,7 +484,12 @@ func (k *Keepalived) watchReconcilerUpdatesKeepalived(templ *template.Template) 
 			return
 		}
 		k.log.Info("Waiting for keepalived to start")
-		time.Sleep(5 * time.Second)
+		select {
+		case <-ctx.Done():
+			k.log.WithError(context.Cause(ctx)).Info("Stopped waiting for keepalived to start")
+			return
+		case <-time.After(5 * time.Second):
+		}
 		process = k.supervisor.GetProcess()
 	}
 
