@@ -57,7 +57,7 @@ type Keepalived struct {
 	reconciler             *CPLBReconciler
 	updateCh               chan struct{}
 	reconcilerDone         chan struct{}
-	proxy                  tcpproxy.Proxy
+	proxy                  *tcpproxy.Proxy // nil unless the userspace proxy is running
 }
 
 // Init extracts the needed binaries and creates the directories
@@ -220,11 +220,14 @@ func (k *Keepalived) Stop() error {
 		}
 		return netlink.LinkDel(link)
 	}
+
+	// Only clean iptables rules if we are using the userspace reverse proxy
+	if k.proxy == nil {
+		return nil
+	}
 	if err := k.proxy.Close(); err != nil {
 		return fmt.Errorf("failed to close proxy: %w", err)
 	}
-
-	// Only clean iptables rules if we are using the userspace reverse proxy
 	return k.redirectToProxyIPTables(iptablesCommandDelete)
 }
 
@@ -399,13 +402,14 @@ func (k *Keepalived) generateTemplate(templ *template.Template, path string) err
 }
 
 func (k *Keepalived) startReverseProxy() error {
-	k.proxy = tcpproxy.Proxy{}
+	proxy := &tcpproxy.Proxy{}
 	// We don't know how long until we get the first update, so initially we
 	// forward everything to localhost
-	k.proxy.SetRoutes(fmt.Sprintf(":%d", k.Config.UserSpaceProxyPort), []tcpproxy.Route{tcpproxy.To(fmt.Sprintf("127.0.0.1:%d", k.APIPort))})
-	if err := k.proxy.Start(); err != nil {
+	proxy.SetRoutes(fmt.Sprintf(":%d", k.Config.UserSpaceProxyPort), []tcpproxy.Route{tcpproxy.To(fmt.Sprintf("127.0.0.1:%d", k.APIPort))})
+	if err := proxy.Start(); err != nil {
 		return fmt.Errorf("failed to start proxy: %w", err)
 	}
+	k.proxy = proxy
 	return k.redirectToProxyIPTables(iptablesCommandAppend)
 }
 
