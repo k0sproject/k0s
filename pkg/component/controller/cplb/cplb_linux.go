@@ -34,6 +34,7 @@ import (
 const (
 	iptablesCommandAppend = "-A"
 	iptablesCommandDelete = "-D"
+	iptablesCommandCheck  = "-C"
 )
 
 // Keepalived is the controller for the keepalived process in the control plane load balancing
@@ -432,46 +433,87 @@ func (k *Keepalived) setProxyRoutes() {
 	k.proxy.SetRoutes(fmt.Sprintf(":%d", k.Config.UserSpaceProxyPort), routes)
 }
 
+// redirectToProxyIPTables adds or deletes the rules redirecting traffic for
+// the VIPs to the userspace proxy. Appending skips rules that already exist.
+// Errors for one VIP don't prevent processing the remaining ones.
 func (k *Keepalived) redirectToProxyIPTables(op string) error {
+	var errs []error
 	for _, vrrp := range k.Config.VRRPInstances {
 		for _, vipCIDR := range vrrp.VirtualIPs {
 			vip, _, _ := strings.Cut(vipCIDR, "/")
 			ip := net.ParseIP(vip)
 
-			cmdArgs := []string{
-				"-t", "nat", op, "PREROUTING", "-p", "tcp",
-				"-d", vip, "--dport", strconv.Itoa(k.APIPort),
-			}
-			cmdArgs = append(cmdArgs, k.proxyTarget(ip)...)
-
-			switch op {
-			case iptablesCommandAppend:
-				k.log.Infof("Adding iptables rule to redirect %s", vip)
-			case iptablesCommandDelete:
-				k.log.Infof("Deleting iptables rule to redirect %s", vip)
-			}
-
 			iptablesBin := "iptables"
 			if ip != nil && ip.To4() == nil {
 				iptablesBin = "ip6tables"
 			}
-			cmd := exec.Command(filepath.Join(k.K0sVars.BinDir, iptablesBin), cmdArgs...)
-			output, err := cmd.CombinedOutput()
+			iptablesBin = filepath.Join(k.K0sVars.BinDir, iptablesBin)
+
+			target, targetOption, targetValue := k.proxyTarget(ip)
+			rule := []string{
+				"PREROUTING", "-p", "tcp",
+				"-d", vip, "--dport", strconv.Itoa(k.APIPort),
+				"-j", target, targetOption, targetValue,
+			}
+
+			var err error
+			switch op {
+			case iptablesCommandAppend:
+				err = k.appendIPTablesRule(iptablesBin, vip, rule)
+			case iptablesCommandDelete:
+				k.log.Infof("Deleting iptables rule to redirect %s", vip)
+				err = runIPTables(iptablesBin, iptablesCommandDelete, rule)
+			default:
+				err = fmt.Errorf("unsupported iptables operation %q", op)
+			}
 			if err != nil {
-				return fmt.Errorf("failed to execute iptables command: %w, output: %s", err, output)
+				errs = append(errs, err)
 			}
 		}
+	}
+	return errors.Join(errs...)
+}
+
+func (k *Keepalived) appendIPTablesRule(iptablesBin, vip string, rule []string) error {
+	// iptables -C exits with 0 if the rule exists and 1 if it doesn't.
+	// Exit code 1 also covers unspecified errors; in that case the following -A is
+	// expected to fail and report it.
+	// More details in DIAGNOSTICS in iptables(8).
+	err := runIPTables(iptablesBin, iptablesCommandCheck, rule)
+	exitErr, isExitErr := errors.AsType[*exec.ExitError](err)
+	switch {
+	case err == nil:
+		k.log.Infof("iptables rule to redirect %s already exists", vip)
+		return nil
+	case isExitErr && exitErr.ExitCode() == 1:
+		k.log.Infof("Adding iptables rule to redirect %s", vip)
+		return runIPTables(iptablesBin, iptablesCommandAppend, rule)
+	default:
+		return err
+	}
+}
+
+func runIPTables(iptablesBin, op string, rule []string) error {
+	args := append([]string{"-t", "nat", op}, rule...)
+	output, err := exec.Command(iptablesBin, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("failed to execute %s %s: %w, output: %s", filepath.Base(iptablesBin), strings.Join(args, " "), err, output)
 	}
 	return nil
 }
 
+// proxyTarget returns the iptables target, its option and the option's value
+// used to send VIP traffic to the userspace proxy.
 // REDIRECT drops packets from interfaces without an address, such as Calico's veths.
-func (k *Keepalived) proxyTarget(vip net.IP) []string {
+func (k *Keepalived) proxyTarget(vip net.IP) (target, option, value string) {
 	port := strconv.Itoa(k.Config.UserSpaceProxyPort)
+	// Validate that the VIP and the proxy are both IPv4 or both the same address family.
+	// DNAT only rewrites the destination address in the existing packet, therefore for two
+	// different address families, the packet needs REDIRECT instead.
 	if addr := net.ParseIP(k.Address); addr != nil && vip != nil && (addr.To4() == nil) == (vip.To4() == nil) {
-		return []string{"-j", "DNAT", "--to-destination", net.JoinHostPort(k.Address, port)}
+		return "DNAT", "--to-destination", net.JoinHostPort(k.Address, port)
 	}
-	return []string{"-j", "REDIRECT", "--to-port", port}
+	return "REDIRECT", "--to-port", port
 }
 
 func (k *Keepalived) watchReconcilerUpdatesKeepalived(ctx context.Context, templ *template.Template) {
