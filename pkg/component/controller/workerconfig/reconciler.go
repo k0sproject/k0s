@@ -51,10 +51,10 @@ type updateFunc = func(*snapshot) chan<- error
 type Reconciler struct {
 	log logrus.FieldLogger
 
-	clusterDomain        string
-	clusterDNSIP         net.IP
-	clientFactory        kubeutil.ClientFactoryInterface
-	leaderElector        leaderelector.Interface
+	clusterDomain           string
+	clusterDNSIP            net.IP
+	clientFactory           kubeutil.ClientFactoryInterface
+	leaderElector           leaderelector.Interface
 	konnectivityEnabled     bool
 	autopilotDisabled       bool
 	k0sCloudProviderEnabled bool
@@ -102,10 +102,10 @@ func NewReconciler(k0sVars *config.CfgVars, nodeConfig *v1beta1.ClusterConfig, c
 	reconciler := &Reconciler{
 		log: log,
 
-		clusterDomain:        nodeConfig.Spec.Network.ClusterDomain,
-		clusterDNSIP:         clusterDNSIP,
-		clientFactory:        clientFactory,
-		leaderElector:        leaderElector,
+		clusterDomain:           nodeConfig.Spec.Network.ClusterDomain,
+		clusterDNSIP:            clusterDNSIP,
+		clientFactory:           clientFactory,
+		leaderElector:           leaderElector,
 		konnectivityEnabled:     konnectivityEnabled,
 		autopilotDisabled:       autopilotDisabled,
 		k0sCloudProviderEnabled: k0sCloudProviderEnabled,

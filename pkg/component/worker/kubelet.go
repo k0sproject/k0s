@@ -37,17 +37,17 @@ import (
 
 // Kubelet is the component implementation to manage kubelet
 type Kubelet struct {
-	NodeName             apitypes.NodeName
-	CRISocket            string
-	EnableCloudProvider  bool
-	K0sVars              *config.CfgVars
-	Kubeconfig           string
-	Configuration        kubeletv1beta1.KubeletConfiguration
-	StaticPods           StaticPods
-	LogLevel             string
-	ClusterDNS           string
-	Labels               map[string]string
-	Taints               []string
+	NodeName                apitypes.NodeName
+	CRISocket               string
+	EnableCloudProvider     bool
+	K0sVars                 *config.CfgVars
+	Kubeconfig              string
+	Configuration           kubeletv1beta1.KubeletConfiguration
+	StaticPods              StaticPods
+	LogLevel                string
+	ClusterDNS              string
+	Labels                  map[string]string
+	Taints                  []string
 	ExtraArgs               stringmap.StringMap
 	DualStackEnabled        bool
 	K0sCloudProviderEnabled bool
