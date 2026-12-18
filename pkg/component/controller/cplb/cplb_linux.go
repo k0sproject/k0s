@@ -205,14 +205,12 @@ func (k *Keepalived) Stop() error {
 		k.log.Info("Deleting dummy interface")
 		link, err := netlink.LinkByName(dummyLinkName)
 		if err != nil {
-			if _, ok := errors.AsType[*netlink.LinkNotFoundError](err); ok {
+			if _, ok := errors.AsType[netlink.LinkNotFoundError](err); ok {
 				return nil
 			}
 			k.log.WithError(err).Errorf("Failed to get link by name %s, attempting to delete it anyway", dummyLinkName)
 			link = &netlink.Dummy{
-				LinkAttrs: netlink.LinkAttrs{
-					Name: dummyLinkName,
-				},
+				Name: dummyLinkName,
 			}
 		}
 		return netlink.LinkDel(link)
@@ -252,7 +250,7 @@ func (k *Keepalived) ensureDummyInterface(linkName string) error {
 		// There are multiple reasons why the link may not be returned besides
 		// it not existing. If we don't know what failed log it and attempt to
 		// create the link anyway.
-		if _, ok := errors.AsType[*netlink.LinkNotFoundError](err); !ok {
+		if _, ok := errors.AsType[netlink.LinkNotFoundError](err); !ok {
 			k.log.WithError(err).Warnf("Failed to get link by name %s, attempting to create it anyway", linkName)
 		}
 		return k.createDummyInterface(linkName)
