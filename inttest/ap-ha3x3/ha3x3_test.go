@@ -188,6 +188,8 @@ spec:
 
 	kubeClient, err := s.KubeClient(s.ControllerNode(0))
 	s.Require().NoError(err)
+	s.NoError(aptest.WaitForSystemComponentsUpdated(ctx, kubeClient))
+
 	for idx := range s.WorkerCount {
 		nodeName := s.WorkerNode(idx)
 		s.Run("kubelet-node-lease-holder-identity/"+nodeName, func() {
