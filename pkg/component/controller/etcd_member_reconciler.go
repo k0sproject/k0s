@@ -544,8 +544,13 @@ func (e *EtcdMemberReconciler) reconcileMember(ctx context.Context, etcdClient *
 		return false
 	}
 
+	var isLeader bool
 	exists := slices.ContainsFunc(clusterMembers, func(m etcd.Member) bool {
-		return m.ID == memberID
+		if m.ID == memberID {
+			isLeader = m.IsLeader
+			return true
+		}
+		return false
 	})
 
 	// Member not listed as etcd member.
@@ -570,6 +575,16 @@ func (e *EtcdMemberReconciler) reconcileMember(ctx context.Context, etcdClient *
 			return false
 		}
 		return true
+	}
+
+	if member.Status.IsLeader != isLeader {
+		member.Status.IsLeader = isLeader
+		updated, err := client.UpdateStatus(ctx, member, metav1.UpdateOptions{})
+		if err != nil {
+			log.WithError(err).Error("Failed to update EtcdMember leader status")
+			return false
+		}
+		*member = *updated
 	}
 
 	if !member.Spec.Leave {
