@@ -39,7 +39,7 @@ func (r restResultMock) Error() error {
 }
 
 func TestHealthCheckerRunHealthCheck(t *testing.T) {
-	updateCh := make(chan struct{})
+	updateCh := make(chan struct{}, 1)
 
 	hc := &healthChecker{
 		log:           logrus.WithField("component", "cplb-healthchecker-test"),
