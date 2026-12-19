@@ -612,6 +612,24 @@ spec:
           - fs.inotify.max_user_instances
 ```
 
+##### Pod logs directory
+
+The kubelet writes container logs to `/var/log/pods` by default, regardless of
+the k0s data directory. To store them elsewhere, for example on the same
+partition as a custom `--data-dir`, set `podLogsDir` to an absolute path:
+
+```yaml
+spec:
+  workerProfiles:
+    - name: custom-pod-logs-dir
+      values:
+        podLogsDir: /var/lib/k0s/pod-logs
+```
+
+Log collectors such as Fluent Bit, Promtail or Filebeat usually expect pod logs
+in `/var/log/pods`. Make sure to adjust their configuration and host path
+mounts accordingly.
+
 ### `spec.featureGates`
 
 Available components are:
