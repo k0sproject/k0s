@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"sync"
 
+	internalhttp "github.com/k0sproject/k0s/internal/http"
+
 	utilnet "k8s.io/apimachinery/pkg/util/net"
 	"k8s.io/client-go/rest"
 )
@@ -117,7 +119,7 @@ func (c *transportControl) wrapDial(dial dialFunc) dialFunc {
 }
 
 func (c *transportControl) roundTripper(rt http.RoundTripper) http.RoundTripper {
-	return roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+	return internalhttp.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		return c.roundTrip(rt, req)
 	})
 }
@@ -203,10 +205,6 @@ func (c *transportControl) wrapBody(body io.ReadCloser, cancel context.CancelCau
 func makeBodyWrapper[T io.Reader](c *transportControl, body T, close func() error) bodyWrapper[T] {
 	return bodyWrapper[T]{body, c.interrupted, c.interruptedErr, close}
 }
-
-type roundTripperFunc func(req *http.Request) (*http.Response, error)
-
-func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 type closeWrappingConn struct {
 	net.Conn
