@@ -612,7 +612,7 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 	workerConfigLeasePool := leaderelector.NewLeasePool(c.K0sVars.InvocationID, adminClientFactory, leaseName)
 	clusterComponents.Add(ctx, workerConfigLeasePool)
 
-	reconciler, err := workerconfig.NewReconciler(c.K0sVars, nodeConfig, adminClientFactory, workerConfigLeasePool, enableKonnectivity, disableAutopilot)
+	reconciler, err := workerconfig.NewReconciler(c.K0sVars, nodeConfig, adminClientFactory, workerConfigLeasePool, enableKonnectivity, disableAutopilot, flags.EnableK0sCloudProvider)
 	if err != nil {
 		return err
 	}

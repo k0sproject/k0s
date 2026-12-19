@@ -51,13 +51,14 @@ type updateFunc = func(*snapshot) chan<- error
 type Reconciler struct {
 	log logrus.FieldLogger
 
-	clusterDomain        string
-	clusterDNSIP         net.IP
-	clientFactory        kubeutil.ClientFactoryInterface
-	leaderElector        leaderelector.Interface
-	konnectivityEnabled  bool
-	autopilotDisabled    bool
-	primaryAddressFamily v1beta1.PrimaryAddressFamilyType
+	clusterDomain           string
+	clusterDNSIP            net.IP
+	clientFactory           kubeutil.ClientFactoryInterface
+	leaderElector           leaderelector.Interface
+	konnectivityEnabled     bool
+	autopilotDisabled       bool
+	k0sCloudProviderEnabled bool
+	primaryAddressFamily    v1beta1.PrimaryAddressFamilyType
 
 	mu    sync.Mutex
 	state reconcilerState
@@ -86,7 +87,7 @@ var (
 )
 
 // NewReconciler creates a new reconciler for worker configurations.
-func NewReconciler(k0sVars *config.CfgVars, nodeConfig *v1beta1.ClusterConfig, clientFactory kubeutil.ClientFactoryInterface, leaderElector leaderelector.Interface, konnectivityEnabled, autopilotDisabled bool) (*Reconciler, error) {
+func NewReconciler(k0sVars *config.CfgVars, nodeConfig *v1beta1.ClusterConfig, clientFactory kubeutil.ClientFactoryInterface, leaderElector leaderelector.Interface, konnectivityEnabled, autopilotDisabled, k0sCloudProviderEnabled bool) (*Reconciler, error) {
 	log := logrus.WithFields(logrus.Fields{"component": "workerconfig.Reconciler"})
 
 	clusterDNSIPString, err := nodeConfig.Spec.Network.DNSAddress(nodeConfig.Spec.PrimaryAddressFamily())
@@ -101,13 +102,14 @@ func NewReconciler(k0sVars *config.CfgVars, nodeConfig *v1beta1.ClusterConfig, c
 	reconciler := &Reconciler{
 		log: log,
 
-		clusterDomain:        nodeConfig.Spec.Network.ClusterDomain,
-		clusterDNSIP:         clusterDNSIP,
-		clientFactory:        clientFactory,
-		leaderElector:        leaderElector,
-		konnectivityEnabled:  konnectivityEnabled,
-		autopilotDisabled:    autopilotDisabled,
-		primaryAddressFamily: nodeConfig.Spec.PrimaryAddressFamily(),
+		clusterDomain:           nodeConfig.Spec.Network.ClusterDomain,
+		clusterDNSIP:            clusterDNSIP,
+		clientFactory:           clientFactory,
+		leaderElector:           leaderElector,
+		konnectivityEnabled:     konnectivityEnabled,
+		autopilotDisabled:       autopilotDisabled,
+		k0sCloudProviderEnabled: k0sCloudProviderEnabled,
+		primaryAddressFamily:    nodeConfig.Spec.PrimaryAddressFamily(),
 
 		state: reconcilerCreated,
 	}
@@ -606,9 +608,10 @@ func (r *Reconciler) buildProfile(snapshot *snapshot) *workerconfig.Profile {
 			Enabled:   r.konnectivityEnabled,
 			AgentPort: snapshot.konnectivityAgentPort,
 		},
-		DualStackEnabled:     snapshot.dualStackEnabled,
-		AutopilotDisabled:    r.autopilotDisabled,
-		PrimaryAddressFamily: r.primaryAddressFamily,
+		DualStackEnabled:        snapshot.dualStackEnabled,
+		AutopilotDisabled:       r.autopilotDisabled,
+		K0sCloudProviderEnabled: r.k0sCloudProviderEnabled,
+		PrimaryAddressFamily:    r.primaryAddressFamily,
 	}
 
 	if workerProfile.NodeLocalLoadBalancing != nil {
