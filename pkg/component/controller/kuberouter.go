@@ -302,26 +302,21 @@ spec:
           volumeMounts:
           - name: cni-bin
             mountPath: /host/opt/cni/bin
-        - name: install-cniconf
+        - name: cleanup-cni-conf
           image: {{ .CNIImage }}
           imagePullPolicy: {{ .PullPolicy }}
           command:
           - /bin/sh
-          - -c
-          - set -e -x;
-            if [ ! -f /etc/cni/net.d/10-kuberouter.conflist ]; then
-              if [ -f /etc/cni/net.d/*.conf ]; then
-                rm -f /etc/cni/net.d/*.conf;
-              fi;
-              TMP=/etc/cni/net.d/.tmp-kuberouter-cfg;
-              cp /etc/kube-router/cni-conf.json ${TMP};
-              mv ${TMP} /etc/cni/net.d/10-kuberouter.conflist;
-            fi
+          - -ec
+          - |` +
+	// Remove single-plugin configs left behind by other CNI installations
+	// on the first start, so that the container runtime won't pick them
+	// instead of kube-router's config.
+	`
+            [ -f /etc/cni/net.d/10-kuberouter.conflist ] || rm -f /etc/cni/net.d/*.conf
           volumeMounts:
           - mountPath: /etc/cni/net.d
             name: cni-conf-dir
-          - mountPath: /etc/kube-router
-            name: kube-router-cfg
       hostNetwork: true
       hostPID: true
       tolerations:
@@ -366,6 +361,8 @@ spec:
               fieldPath: metadata.name
         - name: KUBE_ROUTER_CNI_CONF_FILE
           value: /etc/cni/net.d/10-kuberouter.conflist
+        - name: KUBE_ROUTER_CNI_CONF_TEMPLATE_FILE
+          value: /etc/kube-router/cni-conf.json
         ports:
         - name: healthz
           containerPort: 20244
@@ -397,6 +394,9 @@ spec:
           readOnly: true
         - name: cni-conf-dir
           mountPath: /etc/cni/net.d
+        - name: kube-router-cfg
+          mountPath: /etc/kube-router
+          readOnly: true
         - name: xtables-lock
           mountPath: /run/xtables.lock
           readOnly: false
