@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -90,6 +91,67 @@ data: {}
 	), constant.CertMode))
 
 	// Wait for the "after" stack to be applied.
+	require.NoError(t, watch.ConfigMaps(clients.Client.CoreV1().ConfigMaps(metav1.NamespaceDefault)).
+		Until(t.Context(), func(item *corev1.ConfigMap) (bool, error) {
+			return item.Name == "after", nil
+		}),
+	)
+}
+
+func TestManager_AppliesSymlinkedStacks(t *testing.T) {
+	k0sVars, err := config.NewCfgVars(nil, t.TempDir())
+	require.NoError(t, err)
+	leaderElector := leaderelector.Off()
+	clients := testutil.NewFakeClientFactory()
+
+	underTest := applier.Manager{
+		K0sVars:           k0sVars,
+		KubeClientFactory: clients,
+		LeaderElector:     leaderElector,
+	}
+
+	writeLinkedStack := func(name string) {
+		target := filepath.Join(t.TempDir(), name)
+		require.NoError(t, os.MkdirAll(target, constant.ManifestsDirMode))
+		require.NoError(t, os.WriteFile(filepath.Join(target, name+".yaml"), []byte(`
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: `+name+`
+  namespace: default
+  resourceVersion: "1"
+data: {}
+`,
+		), constant.CertMode))
+
+		if err := os.Symlink(target, filepath.Join(k0sVars.ManifestsDir, name)); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skip("Cannot create symlinks:", err)
+			}
+			require.NoError(t, err)
+		}
+	}
+
+	// A symlinked stack that exists before the manager is started.
+	require.NoError(t, os.MkdirAll(k0sVars.ManifestsDir, constant.ManifestsDirMode))
+	writeLinkedStack("before")
+
+	require.NoError(t, leaderElector.Init(t.Context()))
+	require.NoError(t, underTest.Init(t.Context()))
+	require.NoError(t, underTest.Start(t.Context()))
+	t.Cleanup(func() { assert.NoError(t, underTest.Stop()) })
+	require.NoError(t, leaderElector.Start(t.Context()))
+	t.Cleanup(func() { assert.NoError(t, leaderElector.Stop()) })
+
+	require.NoError(t, watch.ConfigMaps(clients.Client.CoreV1().ConfigMaps(metav1.NamespaceDefault)).
+		Until(t.Context(), func(item *corev1.ConfigMap) (bool, error) {
+			return item.Name == "before", nil
+		}),
+	)
+
+	// A symlinked stack that is created after the manager has started.
+	writeLinkedStack("after")
+
 	require.NoError(t, watch.ConfigMaps(clients.Client.CoreV1().ConfigMaps(metav1.NamespaceDefault)).
 		Until(t.Context(), func(item *corev1.ConfigMap) (bool, error) {
 			return item.Name == "after", nil
