@@ -38,8 +38,8 @@ func firstPublicAddress(ifs []net.Interface, interfaceAddrs func(net.Interface) 
 	var ipv6addr, linkLocalIPv4addr string
 	for _, i := range ifs {
 		switch {
-		// Skip calico CNI interface
-		case i.Name == "vxlan.calico":
+		// Skip calico CNI interfaces
+		case i.Name == "vxlan.calico" || i.Name == "tunl0":
 			continue
 		// Skip kube-router CNI interface
 		case i.Name == "kube-bridge":
