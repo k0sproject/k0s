@@ -81,12 +81,14 @@ func (u *UpdateProber) Stop() error {
 func (u *UpdateProber) checkUpdates(ctx context.Context) {
 	if !u.leaderElector.IsLeader() {
 		u.log.Debug("not leader, skipping check")
+		return
 	}
 	u.log.Debug("checking updates")
 	// Check if there's an active UpdateConfig, if there is no need to do this generic polling
 	apClient, err := u.APClientFactory.GetK0sClient()
 	if err != nil {
 		u.log.Warnf("failed to create k8s client: %s", err.Error())
+		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
