@@ -9,11 +9,15 @@ const (
 
 	// ControlPlaneLoadBalancingBGP enables the BGP type of control plane load balancing
 	ControlPlaneLoadBalancingBGP Feature = "ControlPlaneLoadBalancingBGP"
+
+	// ContainerdHasDeprecations replaces the ContainerdHasNoDeprecations node condition with one that is True when containerd reports deprecations
+	ContainerdHasDeprecations Feature = "ContainerdHasDeprecations"
 )
 
 func defaultFeatureMap() map[Feature]FeatureGate {
 	return map[Feature]FeatureGate{
 		IPv6SingleStack:              {Stage: Alpha},
 		ControlPlaneLoadBalancingBGP: {Stage: Alpha},
+		ContainerdHasDeprecations:    {Stage: Alpha},
 	}
 }

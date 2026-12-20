@@ -49,8 +49,10 @@ The following table is a summary of the feature gates that you can set. Each fea
 |--------------------------------|---------|-------|-------|-------|
 | `IPv6SingleStack`              | `false` | Alpha | 1.34  |       |
 | `ControlPlaneLoadBalancingBGP` | `false` | Alpha | 1.37  |       |
+| `ContainerdHasDeprecations`    | `false` | Alpha | 1.38  |       |
 
 ### Feature Details
 
 - `IPv6SingleStack`: Enables single-stack IPv6 support in k0s clusters.
 - `ControlPlaneLoadBalancingBGP`: Enables the [BGP](cplb.md#bgp) type of control plane load balancing.
+- `ContainerdHasDeprecations`: Replaces the `ContainerdHasNoDeprecations` node condition on workers with `ContainerdHasDeprecations`, which is `True` when containerd reports deprecations. `ContainerdHasNoDeprecations` is `True` on healthy nodes, so node health tools that treat any `True` condition other than `Ready` as a problem flag those nodes.
