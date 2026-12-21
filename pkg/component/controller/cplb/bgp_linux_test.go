@@ -176,9 +176,9 @@ func TestBGPServerExtendedNextHop(t *testing.T) {
 	require.NoError(t, err)
 	_, err = b.server.AddPath(apiutil.AddPathRequest{Paths: []*apiutil.Path{path}})
 	require.NoError(t, err)
-	assert.Eventually(t, func() bool {
-		var hop netip.Addr
-		assert.NoError(t, peer.ListPath(apiutil.ListPathRequest{TableType: api.TableType_TABLE_TYPE_GLOBAL, Family: bgp.RF_IPv4_UC},
+
+	nextHop := func() (hop netip.Addr) {
+		require.NoError(t, peer.ListPath(apiutil.ListPathRequest{TableType: api.TableType_TABLE_TYPE_GLOBAL, Family: bgp.RF_IPv4_UC},
 			func(_ bgp.NLRI, paths []*apiutil.Path) {
 				for _, attr := range paths[0].Attrs {
 					if reach, ok := attr.(*bgp.PathAttributeMpReachNLRI); ok {
@@ -186,8 +186,15 @@ func TestBGPServerExtendedNextHop(t *testing.T) {
 					}
 				}
 			}))
-		return hop == netip.MustParseAddr("::1")
-	}, time.Minute, 100*time.Millisecond, "the IPv6 peer should receive the IPv4 route with an IPv6 next hop")
+		return
+	}
+	t.Log("Waiting for the IPv6 peer to receive the IPv4 route with an IPv6 next hop, giving up after roughly a minute")
+	for i := 0; nextHop() != netip.IPv6Loopback(); i++ {
+		if i == 600 {
+			require.Fail(t, "The IPv6 peer didn't receive the IPv4 route with an IPv6 next hop in time")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 func TestBGPListen(t *testing.T) {
@@ -224,16 +231,27 @@ func TestBGPListen(t *testing.T) {
 				Transport: &api.Transport{RemotePort: uint32(port), LocalAddress: test.source},
 			}}))
 
-			received := func() bool {
-				var found bool
-				assert.NoError(t, peer.ListPath(apiutil.ListPathRequest{TableType: api.TableType_TABLE_TYPE_GLOBAL, Family: bgp.RF_IPv4_UC},
+			received := func() (found bool) {
+				require.NoError(t, peer.ListPath(apiutil.ListPathRequest{TableType: api.TableType_TABLE_TYPE_GLOBAL, Family: bgp.RF_IPv4_UC},
 					func(prefix bgp.NLRI, _ []*apiutil.Path) { found = found || prefix.String() == "203.0.113.10/32" }))
-				return found
+				return
 			}
 			if test.accepted {
-				assert.Eventually(t, received, time.Minute, 100*time.Millisecond, "the neighbor should receive the host route")
+				t.Log("Waiting for the neighbor to receive the host route, giving up after roughly a minute")
+				for i := 0; !received(); i++ {
+					if i == 600 {
+						require.Fail(t, "The neighbor didn't receive the host route in time")
+					}
+					time.Sleep(100 * time.Millisecond)
+				}
 			} else {
-				assert.Never(t, received, 5*time.Second, 100*time.Millisecond, "the neighbor shouldn't get a session")
+				t.Log("Checking for roughly five seconds that the neighbor doesn't get a session")
+				for range 50 {
+					time.Sleep(100 * time.Millisecond)
+					if received() {
+						require.Fail(t, "The neighbor got a session and received the host route")
+					}
+				}
 			}
 		})
 	}
