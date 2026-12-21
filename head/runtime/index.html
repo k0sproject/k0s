@@ -3219,11 +3219,12 @@ users can place partial containerd configuration TOML files (i.e. files with a
 <code>.toml</code> extension). k0s will automatically pick up these files and add them as containerd
 configuration <code>imports</code>. When k0s sees changes in this directory, it will automatically reload containerd with the new configuration.</p>
 <p>Starting with k0s 1.36, k0s uses containerd 2 which modifies the configuration
-and all drop-in files must use the containerd v3 configuration format. Either
-omit the <code>version</code> field entirely or set it to <code>version = 3</code>. Any file that sets
-<code>version = 2</code> or that references the legacy <code>io.containerd.grpc.v1.cri</code> plugin
-path will cause k0s to exit with an error on pre-flight checks.  If you have drop-in files from previous versions,
-update them before restarting k0s.</p>
+and all drop-in files must use the containerd v3 or v4 configuration format.
+Either omit the <code>version</code> field entirely or set it to <code>version = 3</code> or <code>version
+= 4</code>. Any file that sets <code>version = 2</code> or that references the legacy
+<code>io.containerd.grpc.v1.cri</code> plugin path will cause k0s to exit with an error on
+pre-flight checks.  If you have drop-in files from previous versions, update
+them before restarting k0s.</p>
 <p>Please note, that in order for drop-ins in <code>/etc/k0s/containerd.d</code> to take effect on running configuration, <code>/etc/k0s/containerd.toml</code> needs to be k0s managed.</p>
 <p>If you change the first magic line (<code># k0s_managed=true</code>) in the <code>/etc/k0s/containerd.toml</code> (by accident or on purpose), it automatically becomes "not k0s managed". To make it "k0s managed" again, remove <code>/etc/k0s/containerd.toml</code> and restart k0s service on the node, it'll be recreated by k0s.</p>
 <h3 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">#</a></h3>
