@@ -3170,12 +3170,20 @@ worker (<code>--enable-worker</code> or <code>--single</code>) apply their featu
 <td>1.37</td>
 <td></td>
 </tr>
+<tr>
+<td><code>ContainerdHasDeprecations</code></td>
+<td><code>false</code></td>
+<td>Alpha</td>
+<td>1.38</td>
+<td></td>
+</tr>
 </tbody>
 </table>
 <h3 id="feature-details">Feature Details<a class="headerlink" href="#feature-details" title="Permanent link">#</a></h3>
 <ul>
 <li><code>IPv6SingleStack</code>: Enables single-stack IPv6 support in k0s clusters.</li>
 <li><code>ControlPlaneLoadBalancingBGP</code>: Enables the <a href="../cplb/#bgp">BGP</a> type of control plane load balancing.</li>
+<li><code>ContainerdHasDeprecations</code>: Replaces the <code>ContainerdHasNoDeprecations</code> node condition on workers with <code>ContainerdHasDeprecations</code>, which is <code>True</code> when containerd reports deprecations. <code>ContainerdHasNoDeprecations</code> is <code>True</code> on healthy nodes, so node health tools that treat any <code>True</code> condition other than <code>Ready</code> as a problem flag those nodes.</li>
 </ul>
 
 
