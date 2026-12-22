@@ -17,7 +17,7 @@ import (
 
 	"github.com/logrusorgru/aurora/v3"
 	"github.com/spf13/cobra"
-	"k8s.io/kubectl/pkg/util/term"
+	"k8s.io/cli-runtime/pkg/printers"
 	"sigs.k8s.io/yaml"
 )
 
@@ -43,7 +43,7 @@ func NewSysinfoCmd() *cobra.Command {
 			case "text":
 				cli := &cliReporter{
 					w:      out,
-					colors: aurora.NewAurora(term.IsTerminal(out)),
+					colors: aurora.NewAurora(printers.IsTerminal(out)),
 				}
 				if err := probes.Probe(cli); err != nil {
 					return err

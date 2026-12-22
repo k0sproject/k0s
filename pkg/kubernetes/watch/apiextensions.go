@@ -4,7 +4,7 @@
 package watch
 
 import (
-	v1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	v1 "k8s.io/apiextensions-api/pkg/apis/apiextensions/v1"
 )
 
 func CRDs(client Provider[*v1.CustomResourceDefinitionList]) *Watcher[v1.CustomResourceDefinition] {
