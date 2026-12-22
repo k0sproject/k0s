@@ -4475,6 +4475,19 @@ by k0s.</p>
 <span class="w">        </span><span class="nt">allowedUnsafeSysctls</span><span class="p">:</span>
 <span class="w">          </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">fs.inotify.max_user_instances</span>
 </code></pre></div>
+<h5 id="pod-logs-directory">Pod logs directory<a class="headerlink" href="#pod-logs-directory" title="Permanent link">#</a></h5>
+<p>The kubelet writes container logs to <code>/var/log/pods</code> by default, regardless of
+the k0s data directory. To store them elsewhere, for example on the same
+partition as a custom <code>--data-dir</code>, set <code>podLogsDir</code> to an absolute path:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">spec</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">workerProfiles</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">custom-pod-logs-dir</span>
+<span class="w">      </span><span class="nt">values</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">podLogsDir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/var/lib/k0s/pod-logs</span>
+</code></pre></div>
+<p>Log collectors such as Fluent Bit, Promtail or Filebeat usually expect pod logs
+in <code>/var/log/pods</code>. Make sure to adjust their configuration and host path
+mounts accordingly.</p>
 <h3 id="specfeaturegates"><code>spec.featureGates</code><a class="headerlink" href="#specfeaturegates" title="Permanent link">#</a></h3>
 <p>Available components are:</p>
 <ul>
