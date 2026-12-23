@@ -7,25 +7,34 @@ run:
   allow-parallel-runners: true
 linters:
   enable:
+    - asasalint         # Checks for pass []any as any in variadic func(...any)
+    - asciicheck        # Checks that code identifiers do not have non-ASCII symbols
+    - bidichk           # Checks for dangerous unicode character sequences
     - copyloopvar       # Detects unnecessary copies of loop variables for Go >= 1.22
     - depguard          # Checks if package imports are in a list of acceptable packages
     - dupword           # Finds word repetitions
     - errorlint         # Find code that will cause problems with Go's error wrapping scheme
     - exptostd          # Detects functions from golang.org/x/exp/ that can be replaced by std functions
+    - gocheckcompilerdirectives # Checks that go compiler directive comments (//go:) are valid
+    - gochecksumtype    # Run exhaustiveness checks on Go "sum types"
     - gocritic          # another style/metalinter (dynamic rules supported)
     - goheader          # Checks is file headers matches a given pattern
     - intrange          # Checking for loops that could use an integer range
     - iotamixing        # Checks if iotas are being used in const blocks with other non-iota declarations
+    - loggercheck       # Checks key value pairs for common logger libraries
+    - mirror            # Reports wrong mirror patterns of bytes/strings usage
     - misspell          # Finds commonly misspelled English words
     - modernize         # Suggests simplifications to Go code, using modern language and library features
     - nilnesserr        # Reports constructs that check for err != nil but return a different nil value error
     - nolintlint        # Find ill-formed or insufficiently explained nolint directives
     - nosprintfhostport # Detects misuses of Sprintf to construct hosts with ports in a URL
     - perfsprint        # Checks for faster fmt.Sprintf alternatives
+    - reassign          # Checks that package variables are not reassigned
     - revive            # Stricter drop-in replacement for golint
     - testifylint       # Checks usage of github.com/stretchr/testify
     - unconvert         # Checks for unnecessary type conversions
     - unparam           # Checks for unused function parameters
+    - unused            # Checks for unused variables, constants, functions and types
     - usestdlibvars     # Checks for things that are provided by the standard library
     - usetesting        # Reports usages of functions that have a replacement within the testing package
   settings:
