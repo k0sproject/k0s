@@ -15,6 +15,7 @@ linters:
     - copyloopvar       # Detects unnecessary copies of loop variables for Go >= 1.22
     - depguard          # Checks if package imports are in a list of acceptable packages
     - dupword           # Finds word repetitions
+    - durationcheck     # Checks for two durations multiplied together
     - errchkjson        # Checks types passed to the json encoding functions
     - errorlint         # Find code that will cause problems with Go's error wrapping scheme
     - exptostd          # Detects functions from golang.org/x/exp/ that can be replaced by std functions
