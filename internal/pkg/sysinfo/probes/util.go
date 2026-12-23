@@ -7,13 +7,13 @@ import (
 	"fmt"
 )
 
-type probeUnsupported string
+type probeUnsupportedError string
 
-func (p probeUnsupported) Error() string {
+func (p probeUnsupportedError) Error() string {
 	return string(p)
 }
 
-func (p probeUnsupported) String() string {
+func (p probeUnsupportedError) String() string {
 	return string(p)
 }
 

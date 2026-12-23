@@ -29,7 +29,7 @@ type assertTotalMem struct {
 func (a *assertTotalMem) Probe(reporter Reporter) error {
 	desc := NewProbeDesc("Total memory", a.path)
 	if totalMemory, err := a.probeTotalMemory(); err != nil {
-		if unsupportedErr, ok := errors.AsType[probeUnsupported](err); ok {
+		if unsupportedErr, ok := errors.AsType[probeUnsupportedError](err); ok {
 			return reporter.Warn(desc, unsupportedErr, "")
 		}
 		return reporter.Error(desc, err)

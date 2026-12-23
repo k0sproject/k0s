@@ -193,7 +193,7 @@ func (k *kConfigProbe) DisplayName() string {
 func (k *kConfigProbe) Probe(reporter probes.Reporter) error {
 	option, err := k.probeConfig(k.kConfig)
 	if err != nil {
-		if notFoundErr, ok := errors.AsType[*noKConfigsFound](err); ok {
+		if notFoundErr, ok := errors.AsType[*noKConfigsFoundError](err); ok {
 			return reporter.Warn(k, notFoundErr, "")
 		}
 		return reporter.Error(k, err)
@@ -247,16 +247,16 @@ func (a *altKConfigOption) String() string {
 	return fmt.Sprintf("%s (via %s)", a.kConfigOption, &a.kConfig)
 }
 
-type noKConfigsFound struct {
+type noKConfigsFoundError struct {
 	kernelRelease string
 	checkedPaths  []string
 }
 
-func (n *noKConfigsFound) String() string {
+func (n *noKConfigsFoundError) String() string {
 	return "no kernel config found"
 }
 
-func (n *noKConfigsFound) Error() string {
+func (n *noKConfigsFoundError) Error() string {
 	return fmt.Sprintf(
 		"%s for kernel release %s in %s",
 		n.String(), n.kernelRelease, strings.Join(n.checkedPaths, ", "),
@@ -307,7 +307,7 @@ func loadKConfigs(kernelRelease string) (kConfigs, error) {
 		return parseKConfigs(r)
 	}
 
-	return nil, &noKConfigsFound{kernelRelease, possiblePaths}
+	return nil, &noKConfigsFoundError{kernelRelease, possiblePaths}
 }
 
 // parseKConfigs parses `r` line by line, extracting all kernel config options.

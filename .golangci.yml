@@ -17,6 +17,7 @@ linters:
     - dupword           # Finds word repetitions
     - durationcheck     # Checks for two durations multiplied together
     - errchkjson        # Checks types passed to the json encoding functions
+    - errname           # Checks that sentinel errors are prefixed with Err and error types are suffixed with Error
     - errorlint         # Find code that will cause problems with Go's error wrapping scheme
     - exptostd          # Detects functions from golang.org/x/exp/ that can be replaced by std functions
     - gocheckcompilerdirectives # Checks that go compiler directive comments (//go:) are valid

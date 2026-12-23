@@ -83,7 +83,7 @@ func ErrorProp(err error) interface {
 	ProbedProp
 	error
 } {
-	return errorProp{err}
+	return propError{err}
 }
 
 // Reporter receives the outcome of probes.
@@ -127,13 +127,13 @@ type probeDesc struct {
 func (d *probeDesc) Path() ProbePath     { return d.path }
 func (d *probeDesc) DisplayName() string { return d.name }
 
-type errorProp struct{ error }
+type propError struct{ error }
 
-func (e errorProp) String() string {
+func (e propError) String() string {
 	return e.Error()
 }
 
-func (e errorProp) Unwrap() error {
+func (e propError) Unwrap() error {
 	return e.error
 }
 
