@@ -319,7 +319,7 @@ func TestTransportControl_RoundTrip(t *testing.T) {
 
 	t.Run("NilBody", func(t *testing.T) {
 		var requestContext context.Context
-		resp, err := underTest.roundTrip(roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		resp, err := underTest.roundTrip(roundTripperFunc(func(req *http.Request) (*http.Response, error) { //nolint:bodyclose // the body is nil
 			requestContext = req.Context()
 			return &http.Response{Body: nil}, nil
 		}), &http.Request{})
@@ -396,6 +396,7 @@ func TestTransportControl_RoundTrip(t *testing.T) {
 			return &http.Response{Body: body}, nil
 		}), &http.Request{})
 		require.NoError(t, err)
+		defer func() { assert.NoError(t, resp.Body.Close()) }()
 		assert.NotEqual(t, body, resp.Body)
 
 		close(interrupted)

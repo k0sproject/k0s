@@ -10,6 +10,7 @@ linters:
     - asasalint         # Checks for pass []any as any in variadic func(...any)
     - asciicheck        # Checks that code identifiers do not have non-ASCII symbols
     - bidichk           # Checks for dangerous unicode character sequences
+    - bodyclose         # Checks whether HTTP response body is closed successfully
     - copyloopvar       # Detects unnecessary copies of loop variables for Go >= 1.22
     - depguard          # Checks if package imports are in a list of acceptable packages
     - dupword           # Finds word repetitions
