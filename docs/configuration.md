@@ -33,6 +33,27 @@ k0s supports providing only partial configurations. In case of partial configura
    sudo k0s start
    ```
 
+## Editor completion and validation
+
+k0s can generate [JSON Schema](https://json-schema.org/learn/getting-started-step-by-step)
+documents for its configuration APIs. Editors that support
+[schema associations](https://github.com/redhat-developer/yaml-language-server#using-inlined-schema)
+use them for completion and validation.
+
+Generate the ClusterConfig schema from the installed executable:
+
+```shell
+k0s docs json-schema gen k0s.k0sproject.io/v1beta1 ClusterConfig > k0s.json
+```
+
+Add this comment at the top of your `k0s.yaml`:
+
+```yaml
+# yaml-language-server: $schema=./k0s.json
+```
+
+Use `k0s config validate --config k0s.yaml` for cross-field and semantic validation.
+
 ## Configuring k0s via k0sctl
 
 k0sctl can deploy your configuration options at cluster creation time. Your
@@ -127,7 +148,7 @@ spec:
 
 | Element                      | Description                                                                                                                                                                                                                                                                   |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `address`                    | IP Address used by cluster components to talk to the API server. Also serves as one of the addresses pushed on the k0s create service certificate on the API. Defaults to first non-local address found on the node.                                                          |
+| `address`                    | IP Address used by cluster components to talk to the API server. Also serves as one of the addresses pushed on the k0s create service certificate on the API. Defaults to the first address on the node, skipping loopback and link-local addresses and preferring IPv4.      |
 | `onlyBindToAddress`          | The API server binds to all interfaces by default. With this option set to `true`, the API server will only listen on the IP address configured by the `address` option (first non-local address by default). This can be necessary with multi-homed control plane nodes.     |
 | `externalAddress`            | The load balancer address (for k0s controllers running behind a load balancer). Configures all cluster components to connect to this address and configures this address for use when joining new nodes to the cluster.                                                       |
 | `sans`                       | List of additional addresses to push to API servers serving the certificate.                                                                                                                                                                                                  |
@@ -147,13 +168,66 @@ spec:
 | `type`                            | Type of the data store (valid values:`etcd` or `kine`). **Note**: Type `etcd` will cause k0s to create and manage an elastic etcd cluster within the controller nodes.                                                                             |
 | `etcd.peerAddress`                | Node address used for etcd cluster peering.                                                                                                                                                                                                        |
 | `etcd.extraArgs`                  | Map of key-values (strings) for any extra arguments to pass down to etcd process. `extraArgs` are recommended over `rawArgs` if the use case allows it. Any behavior triggered by these parameters is outside k0s support.                         |
-| `etcd.rawArgs`                    | Slice of strings for any raw arguments to pass down to the etcd process. These are appeneded after `extraArg`. If possible, it's recommended to use `extraArgs` over `rawArgs`. Any behavior triggered by these parameters is outside k0s support. |
+| `etcd.rawArgs`                    | Slice of strings for any raw arguments to pass down to the etcd process. These are appended after `extraArg`. If possible, it's recommended to use `extraArgs` over `rawArgs`. Any behavior triggered by these parameters is outside k0s support.  |
 | `etcd.ca.expiresAfter`            | The expiration duration of the CA certificate (default: 87600h)                                                                                                                                                                                    |
 | `etcd.ca.certificatesExpireAfter` | The expiration duration of the server certificate (default: 8760h)                                                                                                                                                                                 |
 | `etcd.externalCluster`            | Configuration when etcd is externally managed, i.e. running on dedicated nodes. See [`spec.storage.etcd.externalCluster`](#specstorageetcdexternalcluster)                                                                                         |
 | `kine.dataSource`                 | [kine](https://github.com/k3s-io/kine) data source URL.                                                                                                                                                                                            |
 | `kine.extraArgs`                  | Map of key-values (strings) for any extra arguments to pass down to kine process. `extraArgs` are recommended over `rawArgs` if the use case allows it. Any behavior triggered by these parameters is outside k0s support.                         |
 | `kine.rawArgs`                    | Slice of strings for any raw arguments to pass down to the kine process. These are appended after `extraArgs`. Any behavior triggered by these parameters is outside k0s support. (default: empty)                                                 |
+
+#### `spec.storage.etcd.extraArgs` client URLs
+
+k0s components on a controller, including kube-apiserver, connect to the local
+etcd member over a TLS unix socket. See [Run directory
+layout](directories.md#run-directory-layout) for its path. By default, etcd also
+listens on `https://127.0.0.1:2379`, so that existing local tools that connect
+to it keep working.
+
+!!! warning "Deprecated"
+    The default `https://127.0.0.1:2379` listener will be removed in a future
+    release. Move local tools to the unix socket, or configure the TCP listener
+    explicitly, as shown below.
+
+You can set etcd's `listen-client-urls` and `advertise-client-urls` in
+`etcd.extraArgs`. Your values replace the defaults, and k0s adds the socket URL
+to them, even if you don't list it.
+
+To keep the TCP listener after the default is removed, configure it
+explicitly:
+
+```yaml
+spec:
+  storage:
+    etcd:
+      extraArgs:
+        listen-client-urls: https://127.0.0.1:2379
+        advertise-client-urls: https://127.0.0.1:2379
+```
+
+To drop the TCP listener now, set both flags to the socket URL only. This
+example uses the socket path of k0s running as root:
+
+```yaml
+spec:
+  storage:
+    etcd:
+      extraArgs:
+        listen-client-urls: unixs:///run/k0s/etcd/localhost:2379
+        advertise-client-urls: unixs:///run/k0s/etcd/localhost:2379
+```
+
+**Note**: etcd doesn't create directories for unix socket URLs. The parent
+directory of any additional unix socket in `listen-client-urls` must exist and
+be writable by the etcd user (`spec.installConfig.users.etcdUser`).
+
+!!! warning "Client URLs in rawArgs"
+    Set client URLs in `etcd.extraArgs`, not in `etcd.rawArgs`. k0s doesn't
+    merge `etcd.rawArgs`, so `--listen-client-urls` there replaces the socket
+    URL and etcd stops listening on the socket. k0s components, including
+    kube-apiserver, connect to etcd only through the socket, so the controller
+    doesn't start. The same happens with `--config-file`, because etcd then
+    ignores all other flags.
 
 #### `spec.storage.etcd.externalCluster`
 
@@ -185,7 +259,7 @@ k0s can also work with an externally managed Etcd cluster. If this is configured
 | `overlay`               | Overlay mode: `Always` (default), `CrossSubnet` or `Never` (requires `mode=vxlan` to disable Calico overlay-network, leaving pod CIDRs to be routed by the underlying network).                                                                                                                                                                                                                           |
 | `vxlanPort`             | The UDP port for VXLAN (default: `4789`).                                                                                                                                                                                                                                                                                                                                                                 |
 | `vxlanVNI`              | The virtual network ID for VXLAN (default: `4096`).                                                                                                                                                                                                                                                                                                                                                       |
-| `mtu`                   | MTU for overlay network (default: `0`, which causes Calico to detect optimal MTU during bootstrap).                                                                                                                                                                                                                                                                                                       |
+| `mtu`                   | MTU for overlay network (default: `1450`). Set it to the smallest MTU of any path between nodes minus the [encapsulation overhead](https://docs.tigera.io/calico/latest/networking/configuring/mtu). Set to `0` to let Calico detect the MTU on each node, which only works if all nodes have the same MTU.                                                                                               |
 | `wireguard`             | Enable WireGuard-based encryption (default: `false`). Your host system must be WireGuard ready (refer to the [Calico documentation](https://docs.projectcalico.org/security/encrypt-cluster-pod-traffic) for details).                                                                                                                                                                                    |
 | `flexVolumeDriverPath`  | The host path for Calico's flex-volume-driver(default: `/usr/libexec/k0s/kubelet-plugins/volume/exec/nodeagent~uds`). Change this path only if the default path cannot be used (refer to [Project Calico Issue #2712](https://github.com/projectcalico/calico/issues/2712) for details). Ideally, you will pair this option with a custom `volumePluginDir` in the profile you use for your worker nodes. |
 | `ipAutodetectionMethod` | Used to force Calico to pick up the interface for pod network inter-node routing (default: `""`, meaning not set, so that Calico will instead use its defaults). For more information, refer to the [Calico documentation](https://docs.projectcalico.org/reference/node/configuration#ip-autodetection-methods).                                                                                         |
@@ -257,7 +331,7 @@ CALICO_IPV6POOL_CIDR: "{{ spec.network.dualStack.IPv6podCIDR }}"
 | Element              | Description                                                                                                                                                                                                                                                               |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `disabled`           | Disable kube-proxy altogether (default: `false`).                                                                                                                                                                                                                         |
-| `mode`               | Kube proxy operating mode, supported modes `iptables`, `ipvs`, `nftables`¹, `userspace` (default: `iptables`)                                                                                                                                                             |
+| `mode`               | Kube proxy operating mode, supported modes `iptables`, `ipvs`¹, `nftables`² (default: `iptables`)                                                                                                                                                                         |
 | `iptables`           | Kube proxy iptables settings                                                                                                                                                                                                                                              |
 | `ipvs`               | Kube proxy IPVS settings                                                                                                                                                                                                                                                  |
 | `nftables`           | Kube proxy nftables settings                                                                                                                                                                                                                                              |
@@ -267,7 +341,13 @@ CALICO_IPV6POOL_CIDR: "{{ spec.network.dualStack.IPv6podCIDR }}"
 | `extraArgs`          | Map of key-values (strings) for any extra arguments to pass down to kube-proxy process. `extraArgs` are recommended over `rawArgs` if the use case allows it. Any behavior triggered by these parameters is outside k0s support. (default: empty)                         |
 | `rawArgs`            | Slice of strings for any raw arguments to pass down to the kube-proxy process. These are appended after `extraArgs`. If possible, it's recommended to use `extraArgs` over `rawArgs`. Any behavior triggered by these parameters is outside k0s support. (default: empty) |
 
-¹ For nftables, the kube-proxy container's nftables version needs to be less
+¹ The `ipvs` mode is deprecated. Starting with Kubernetes 1.40, users must
+explicitly enable the Kubernetes `KubeProxyIPVS` feature gate in
+`spec.featureGates`. IPVS will be removed entirely in Kubernetes 1.43. Use
+`nftables` or `iptables` instead. See
+[KEP-5495](https://github.com/kubernetes/enhancements/blob/master/keps/sig-network/5495-deprecate-ipvs-mode-in-kube-proxy/README.md) for details.
+
+² For nftables, the kube-proxy container's nftables version needs to be less
 than or equal to the host OS's in order to avoid segmentation faults. For
 example, a host OS with nftables v1.1.1 requires
 `quay.io/k0sproject/kube-proxy:{# no auto-bumps-here #}{{{ "v1.33.2" }}}` or
@@ -283,7 +363,7 @@ iptables:
   syncPeriod: 0s
 ```
 
-Default kube-proxy IPVS settings:
+Default kube-proxy IPVS settings (deprecated, see above):
 
 ```yaml
 ipvs:
@@ -334,6 +414,7 @@ Windows.
 | `imagePullPolicy`            | The pull policy being used used for the Envoy Pod. Defaults to `spec.images.default_pull_policy` if omitted.                             |
 | `apiServerBindPort`          | Port number on which to bind the Envoy load balancer for the Kubernetes API server to on a worker's loopback interface. Default: `7443`. |
 | `konnectivityServerBindPort` | Port number on which to bind the Envoy load balancer for the konnectivity server to on a worker's loopback interface. Default: `7132`.   |
+| `patches`                    | Customizations applied to the Envoy Pod generated by k0s. See [Node-local load balancer patches](#node-local-load-balancer-patches).     |
 
 ##### `spec.network.nodeLocalLoadBalancing.traefik`
 
@@ -346,16 +427,18 @@ for node-local load balancing.
 | `imagePullPolicy`            | The pull policy being used used for the Traefik Pod. Defaults to `spec.images.default_pull_policy` if omitted.                             |
 | `apiServerBindPort`          | Port number on which to bind the Traefik load balancer for the Kubernetes API server to on a worker's loopback interface. Default: `7443`. |
 | `konnectivityServerBindPort` | Port number on which to bind the Traefik load balancer for the konnectivity server to on a worker's loopback interface. Default: `7132`.   |
+| `patches`                    | Customizations applied to the Traefik Pod generated by k0s. See [Node-local load balancer patches](#node-local-load-balancer-patches).     |
 
 ##### `spec.network.controlPlaneLoadBalancing`
 
 Configuration options related to k0s's [control plane load balancing] feature
 
-| Element      | Description                                                                                                                    |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `enabled`    | Indicates if control plane load balancing should be enabled. Default: `false`.                                                 |
-| `type`       | The type of the control plane load balancer to deploy on controller nodes. Currently, the only supported type is `Keepalived`. |
-| `keepalived` | Contains the keepalived configuration.                                                                                         |
+| Element      | Description                                                                                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `enabled`    | Indicates if control plane load balancing should be enabled. Default: `false`.                                           |
+| `type`       | The type of the control plane load balancer to deploy on controller nodes, `Keepalived` or `BGP`. Default: `Keepalived`. |
+| `keepalived` | Contains the keepalived configuration, can't be combined with `type: BGP`.                                               |
+| `bgp`        | Contains the [BGP](cplb.md#bgp) configuration, required with `type: BGP` and forbidden otherwise.                        |
 
 [control plane load balancing]: cplb.md
 
@@ -398,6 +481,52 @@ Configuration options required for using VRRP to configure VIPs in control plane
 | `lbAlgo`                    | Algorithm used by keepalived. Supported algorithms: `rr`, `wrr`, `lc`, `wlc`, `lblc`, `dh`, `sh`, `sed`, `nq`. Default: `rr`.              |
 | `lbKind`                    | Kind of IPVS load balancer. Supported values: `NAT`, `DR`, `TUN`. Default: `DR`.                                                           |
 | `persistenceTimeoutSeconds` | Timeout for persistent connections in seconds. Must be in the range of 1-2678400 (31 days). If not specified, defaults to 360 (6 minutes). |
+
+##### `spec.network.controlPlaneLoadBalancing.bgp`
+
+| Element                    | Description                                                                                                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `virtualIPs`               | The VIPs as `/32` or `/128` prefixes, each needs a peer of the same IP family, or for IPv4 an IPv6 peer with `extendedNextHop`.                                                |
+| `communities`              | Communities added to the VIP routes, standard (`65000:100`), large (`65000:1:100`) or well-known (`no-export`, `no-advertise`, `no-export-subconfed`, `no-peer`, `blackhole`). |
+| `as`                       | The autonomous system number of the controllers.                                                                                                                               |
+| `routerID`                 | The BGP router ID, an IPv4 address. Default: `spec.api.address` if that's an IPv4 address.                                                                                     |
+| `sourceIP`                 | The local address of the BGP sessions.                                                                                                                                         |
+| `sourceInterface`          | The interface the BGP sessions are bound to, can't be combined with `sourceIP`.                                                                                                |
+| `holdTimeSeconds`          | The BGP hold time, between `3` and `65535`. Default: `90`.                                                                                                                     |
+| `keepaliveIntervalSeconds` | The BGP keepalive interval, shorter than the hold time. Default: a third of the hold time.                                                                                     |
+| `peers`                    | The BGP peers, at least one unless `listen` has neighbors.                                                                                                                     |
+| `listen`                   | Accepts BGP sessions from [neighbors](cplb.md#peering-with-calico-or-kube-router) within prefixes.                                                                             |
+
+##### `spec.network.controlPlaneLoadBalancing.bgp.peers`
+
+| Element           | Description                                                                                                                                                                                                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `address`         | The IP address of the peer, not a link-local one.                                                                                                                                                                                                                        |
+| `as`              | The autonomous system number of the peer, the same as the controllers' for iBGP.                                                                                                                                                                                         |
+| `port`            | The BGP port of the peer. Default: `179`.                                                                                                                                                                                                                                |
+| `password`        | The TCP MD5 password of the session, at most 80 characters.                                                                                                                                                                                                              |
+| `multihop`        | Allows an eBGP peer to be more than one hop away. Default: `false`.                                                                                                                                                                                                      |
+| `extendedNextHop` | Advertises the IPv4 VIPs to this IPv6 peer with an IPv6 next hop (RFC 8950). Default: `false`.                                                                                                                                                                           |
+| `bfd`             | Enables BFD, `{}` uses the defaults `minimumReceiveMilliseconds: 300`, `minimumTransmitMilliseconds: 300` and `multiplier: 3`, the intervals are at most `4294967` and the multiplier at most `255`. Needs a directly connected peer, can't be combined with `multihop`. |
+
+##### `spec.network.controlPlaneLoadBalancing.bgp.listen`
+
+| Element     | Description                                                 |
+| ----------- | ----------------------------------------------------------- |
+| `port`      | The TCP port to listen on.                                  |
+| `addresses` | The local addresses to listen on. Default: all addresses.   |
+| `neighbors` | The prefixes that sessions are accepted from, at least one. |
+
+##### `spec.network.controlPlaneLoadBalancing.bgp.listen.neighbors`
+
+| Element           | Description                                                                                                     |
+| ----------------- | --------------------------------------------------------------------------------------------------------------- |
+| `prefix`          | The prefix that sessions are accepted from.                                                                     |
+| `as`              | The autonomous system number of the neighbors.                                                                  |
+| `password`        | The TCP MD5 password of the sessions, required. k0s refuses to start BGP if the kernel can't apply it.          |
+| `multihop`        | Allows eBGP neighbors to be more than one hop away. Default: `false`.                                           |
+| `extendedNextHop` | Advertises the IPv4 VIPs to the neighbors of an IPv6 prefix with an IPv6 next hop (RFC 8950). Default: `false`. |
+| `bfd`             | Enables BFD, like for `peers`.                                                                                  |
 
 ### `spec.controllerManager`
 
@@ -482,6 +611,24 @@ spec:
         allowedUnsafeSysctls:
           - fs.inotify.max_user_instances
 ```
+
+##### Pod logs directory
+
+The kubelet writes container logs to `/var/log/pods` by default, regardless of
+the k0s data directory. To store them elsewhere, for example on the same
+partition as a custom `--data-dir`, set `podLogsDir` to an absolute path:
+
+```yaml
+spec:
+  workerProfiles:
+    - name: custom-pod-logs-dir
+      values:
+        podLogsDir: /var/lib/k0s/pod-logs
+```
+
+Log collectors such as Fluent Bit, Promtail or Filebeat usually expect pod logs
+in `/var/log/pods`. Make sure to adjust their configuration and host path
+mounts accordingly.
 
 ### `spec.featureGates`
 
@@ -625,13 +772,15 @@ generate before those resources are written and applied. This is an escape
 hatch for adjustments k0s does not expose as dedicated config options. Patches
 live under the component they belong to:
 
-| Component      | Config key                        |
-| -------------- | --------------------------------- |
-| CoreDNS        | `spec.network.coreDNS.patches`    |
-| kube-proxy     | `spec.network.kubeProxy.patches`  |
-| kube-router    | `spec.network.kuberouter.patches` |
-| Calico         | `spec.network.calico.patches`     |
-| metrics-server | `spec.metricsServer.patches`      |
+| Component      | Config key                                               |
+| -------------- | -------------------------------------------------------- |
+| CoreDNS        | `spec.network.coreDNS.patches`                           |
+| kube-proxy     | `spec.network.kubeProxy.patches`                         |
+| kube-router    | `spec.network.kuberouter.patches`                        |
+| Calico         | `spec.network.calico.patches`                            |
+| metrics-server | `spec.metricsServer.patches`                             |
+| NLLB (Envoy)   | `spec.network.nodeLocalLoadBalancing.envoyProxy.patches` |
+| NLLB (Traefik) | `spec.network.nodeLocalLoadBalancing.traefik.patches`    |
 
 Each entry selects a target resource by `kind` and `name` (optionally narrowed
 by `namespace`) and provides the patch `type` and `content`. The `content` may
@@ -673,6 +822,23 @@ spec:
                           limits:
                             memory: 256Mi
 ```
+
+#### Node-local load balancer patches
+
+The patches for [node-local load balancing] (NLLB) differ from the other
+components' patches in a few ways:
+
+- They're applied by each worker node to the static Pod it runs, rather than by
+  the controllers. Changes only take effect after the k0s worker process has
+  been restarted.
+- The target is always `kind: Pod`, `name: nllb` and `namespace: kube-system`.
+  The `nllb-<node name>` Pods listed by `kubectl get pods` are mirror Pods,
+  whose names get the node name appended by the kubelet.
+- If the patches can't be applied, or result in an invalid Pod, the load
+  balancer runs without any of them, and a warning event is recorded on the
+  Node. See
+  [Customizing the load balancer Pod](nllb.md#customizing-the-load-balancer-pod)
+  for details.
 
 ## Disabling controller components
 

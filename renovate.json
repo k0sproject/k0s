@@ -13,7 +13,7 @@
   ],
   "baseBranchPatterns": [
     "main",
-    "/^release-1\\.3[4-6]$/"
+    "/^release-1\\.3[5-7]$/"
   ],
   "prTitleStrict": true,
   "commitMessageAction": "Bump",
@@ -119,21 +119,9 @@
       ],
       "groupName": "Kubernetes",
       "groupSlug": "kubernetes",
-      "commitMessageExtra": "{{~#each upgrades}}{{~#if (equals depName \"k8s.io/kubernetes\")}} to {{{newVersion}}}{{/if}}{{/each~}}",
+      "commitMessageExtra": "{{~#if (includes (lookupArray upgrades \"depName\") \"k8s.io/kubernetes\")}}{{~#each upgrades}}{{~#if (equals depName \"k8s.io/kubernetes\")}} to {{{newVersion}}}{{/if}}{{/each~}}{{~else}}{{~#each (distinct (lookupArray upgrades \"prettyNewVersion\"))}} to {{{.}}}{{/each~}}{{/if~}}",
       "ignoreUnstable": false,
       "respectLatest": false
-    },
-    {
-      "description": "Separate Kubernetes patch and minor bumps for the main branch",
-      "matchBaseBranches": [
-        "main"
-      ],
-      "matchPackageNames": [
-        "k8s.io/**",
-        "**/kubernetes",
-        "**/kube-proxy"
-      ],
-      "separateMinorPatch": true
     },
     {
       "description": "Ignore some pinned dependencies",
@@ -146,6 +134,7 @@
         "cilium/ebpf",
         "euank/go-kmsg-parser",
         "kubernetes/system-validators",
+        "tigera/operator",
         "torvalds/linux"
       ]
     },
@@ -176,7 +165,7 @@
       "enabled": true,
       "matchPackageNames": [
         "containerd/containerd",
-        "/^github.com\\/containerd\\/containerd(\\/v[0-9]+)?$/"
+        "/^github.com\\/containerd\\/containerd(\\/v[0-9]+|\\/api)?$/"
       ],
       "groupName": "containerd",
       "groupSlug": "containerd"
@@ -248,6 +237,13 @@
       }
     },
     {
+      "description": "Separate patch and minor bumps for the main branch",
+      "matchBaseBranches": [
+        "main"
+      ],
+      "separateMinorPatch": true
+    },
+    {
       "description": "Only bump the main branch by default",
       "enabled": false,
       "prTitleStrict": false,
@@ -256,6 +252,61 @@
       ],
       "ignoreUnstable": true,
       "respectLatest": true
+    },
+    {
+      "description": "Bump CoreDNS for release-1.37",
+      "enabled": true,
+      "matchBaseBranches": [
+        "release-1.37"
+      ],
+      "matchDepNames": [
+        "quay.io/k0sproject/coredns"
+      ],
+      "allowedVersions": "/^v?1\\.14\\./"
+    },
+    {
+      "description": "Bump Envoy for release-1.37",
+      "enabled": true,
+      "matchBaseBranches": [
+        "release-1.37"
+      ],
+      "matchDepNames": [
+        "quay.io/k0sproject/envoy-distroless"
+      ],
+      "allowedVersions": "/^v?1\\.39\\./"
+    },
+    {
+      "description": "Bump kube-router for release-1.37",
+      "enabled": true,
+      "matchBaseBranches": [
+        "release-1.37"
+      ],
+      "matchDepNames": [
+        "quay.io/k0sproject/kube-router"
+      ],
+      "allowedVersions": "/^v?2\\.11\\./"
+    },
+    {
+      "description": "Bump runc for release-1.37",
+      "enabled": true,
+      "matchBaseBranches": [
+        "release-1.37"
+      ],
+      "matchDepNames": [
+        "opencontainers/runc"
+      ],
+      "allowedVersions": "<=1.5"
+    },
+    {
+      "description": "Bump Traefik for release-1.37",
+      "enabled": true,
+      "matchBaseBranches": [
+        "release-1.37"
+      ],
+      "matchDepNames": [
+        "**/traefik"
+      ],
+      "allowedVersions": "/^v?3\\.7\\./"
     },
     {
       "description": "Bump Go for release-1.36",
@@ -327,6 +378,29 @@
       "allowedVersions": "<=0.16"
     },
     {
+      "description": "Bump konnectivity for release-1.36",
+      "enabled": true,
+      "matchBaseBranches": [
+        "release-1.36"
+      ],
+      "matchDepNames": [
+        "**/apiserver-network-proxy*",
+        "sigs.k8s.io/apiserver-network-proxy/*"
+      ],
+      "allowedVersions": "/^v?0\\.36\\./"
+    },
+    {
+      "description": "Bump kube-router for release-1.36",
+      "enabled": true,
+      "matchBaseBranches": [
+        "release-1.36"
+      ],
+      "matchDepNames": [
+        "quay.io/k0sproject/kube-router"
+      ],
+      "allowedVersions": "/^v?2\\.10\\./"
+    },
+    {
       "description": "Bump runc for release-1.36",
       "enabled": true,
       "matchBaseBranches": [
@@ -348,6 +422,30 @@
         "helm/helm"
       ],
       "allowedVersions": "<=3.21"
+    },
+    {
+      "description": "Bump Calico for release-1.35",
+      "enabled": true,
+      "matchBaseBranches": [
+        "release-1.35"
+      ],
+      "matchDepNames": [
+        "docker.io/calico/*",
+        "quay.io/k0sproject/calico-*",
+        "projectcalico/calico"
+      ],
+      "allowedVersions": "/^v?3\\.31\\./"
+    },
+    {
+      "description": "Bump cni-node for release-1.35",
+      "enabled": true,
+      "matchBaseBranches": [
+        "release-1.35"
+      ],
+      "matchDepNames": [
+        "quay.io/k0sproject/cni-node"
+      ],
+      "allowedVersions": "/^v?1\\.8\\./"
     },
     {
       "description": "Bump containerd for release-1.35",
@@ -375,6 +473,29 @@
       "allowedVersions": "/^v?[01]\\.35\\./"
     },
     {
+      "description": "Bump konnectivity for release-1.35",
+      "enabled": true,
+      "matchBaseBranches": [
+        "release-1.35"
+      ],
+      "matchDepNames": [
+        "**/apiserver-network-proxy*",
+        "sigs.k8s.io/apiserver-network-proxy/*"
+      ],
+      "allowedVersions": "/^v?0\\.34\\./"
+    },
+    {
+      "description": "Bump kube-router for release-1.35",
+      "enabled": true,
+      "matchBaseBranches": [
+        "release-1.35"
+      ],
+      "matchDepNames": [
+        "quay.io/k0sproject/kube-router"
+      ],
+      "allowedVersions": "/^v?2\\.7\\./"
+    },
+    {
       "description": "Bump Envoy for release-1.35",
       "enabled": true,
       "matchBaseBranches": [
@@ -383,65 +504,7 @@
       "matchDepNames": [
         "quay.io/k0sproject/envoy-distroless"
       ],
-      "allowedVersions": "<=1.37"
-    },
-    {
-      "description": "Bump Alpine for release-1.34",
-      "enabled": true,
-      "matchBaseBranches": [
-        "release-1.34"
-      ],
-      "matchDepNames": [
-        "docker.io/library/alpine"
-      ],
-      "allowedVersions": "<=3.22"
-    },
-    {
-      "description": "Bump Calico for release-1.34",
-      "enabled": true,
-      "matchBaseBranches": [
-        "release-1.34"
-      ],
-      "matchDepNames": [
-        "docker.io/calico/*",
-        "quay.io/k0sproject/calico-*"
-      ],
-      "allowedVersions": "<=3.29"
-    },
-    {
-      "description": "Bump Envoy for release-1.34",
-      "enabled": true,
-      "matchBaseBranches": [
-        "release-1.34"
-      ],
-      "matchDepNames": [
-        "quay.io/k0sproject/envoy-distroless"
-      ],
-      "allowedVersions": "<=1.34"
-    },
-    {
-      "description": "Bump Kubernetes for release-1.34",
-      "enabled": true,
-      "matchBaseBranches": [
-        "release-1.34"
-      ],
-      "matchPackageNames": [
-        "k8s.io/**",
-        "**/kubernetes",
-        "**/kube-proxy"
-      ],
-      "allowedVersions": "/^v?[01]\\.34\\./"
-    },
-    {
-      "description": "Bump runc for release-1.34",
-      "enabled": true,
-      "matchBaseBranches": [
-        "release-1.34"
-      ],
-      "matchDepNames": [
-        "opencontainers/runc"
-      ],
-      "allowedVersions": "<=1.3"
+      "allowedVersions": "/^v?1\\.37\\./"
     },
     {
       "description": "Disallow Kubernetes digest bumps for release branches",

@@ -22,17 +22,18 @@ import (
 
 	"github.com/k0sproject/k0s/cmd/internal"
 	workercmd "github.com/k0sproject/k0s/cmd/worker"
+	"github.com/k0sproject/k0s/internal/certificate"
 	"github.com/k0sproject/k0s/internal/pkg/dir"
 	"github.com/k0sproject/k0s/internal/pkg/file"
 	"github.com/k0sproject/k0s/internal/pkg/stringmap"
 	"github.com/k0sproject/k0s/internal/pkg/sysinfo"
 	"github.com/k0sproject/k0s/internal/supervised"
 	"github.com/k0sproject/k0s/internal/sync/value"
+	"github.com/k0sproject/k0s/internal/telemetry"
 	"github.com/k0sproject/k0s/pkg/apis/k0s/v1beta1"
 	"github.com/k0sproject/k0s/pkg/applier"
 	"github.com/k0sproject/k0s/pkg/autopilot/controller/updates"
 	"github.com/k0sproject/k0s/pkg/build"
-	"github.com/k0sproject/k0s/pkg/certificate"
 	"github.com/k0sproject/k0s/pkg/component/controller"
 	"github.com/k0sproject/k0s/pkg/component/controller/clusterconfig"
 	"github.com/k0sproject/k0s/pkg/component/controller/cplb"
@@ -43,12 +44,10 @@ import (
 	"github.com/k0sproject/k0s/pkg/component/manager"
 	"github.com/k0sproject/k0s/pkg/component/prober"
 	"github.com/k0sproject/k0s/pkg/component/status"
-	"github.com/k0sproject/k0s/pkg/component/worker"
 	"github.com/k0sproject/k0s/pkg/config"
 	"github.com/k0sproject/k0s/pkg/constant"
 	"github.com/k0sproject/k0s/pkg/kubernetes"
 	"github.com/k0sproject/k0s/pkg/leaderelection"
-	"github.com/k0sproject/k0s/pkg/telemetry"
 	"github.com/k0sproject/k0s/pkg/token"
 
 	apitypes "k8s.io/apimachinery/pkg/types"
@@ -280,8 +279,7 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 	// Will the cluster support multiple controllers, or just a single one?
 	singleController := controllerMode == config.SingleNodeMode || !nodeConfig.Spec.Storage.IsJoinable()
 
-	// Assume a single active controller during startup
-	numActiveControllers := value.NewLatest[uint](1)
+	var numActiveControllers value.Latest[uint]
 
 	workerInterface := embeddingController{opts: flags}
 
@@ -298,22 +296,32 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 			logrus.Info("Disabling k0s endpoint reconciler in favor of control plane load balancing")
 		}
 
-		workerInterface.usesIPTables = true
-		nodeComponents.Add(ctx, &iptables.Component{
-			IPTablesMode: c.IPTablesMode,
-			BinDir:       c.K0sVars.BinDir,
-		})
+		if cplbCfg.IsBGP() {
+			nodeComponents.Add(ctx, &cplb.BGP{
+				Config:         cplbCfg.BGP,
+				KubeConfigPath: c.K0sVars.AdminKubeConfigPath,
+				Address:        nodeConfig.Spec.API.Address,
+			})
+		} else {
+			workerInterface.usesIPTables = true
+			nodeComponents.Add(ctx, &iptables.Component{
+				IPTablesMode: c.IPTablesMode,
+				BinDir:       c.K0sVars.BinDir,
+			})
 
-		nodeComponents.Add(ctx, &cplb.Keepalived{
-			K0sVars:         c.K0sVars,
-			Config:          cplbCfg.Keepalived,
-			DetailedLogging: debug,
-			LogConfig:       debug,
-			KubeConfigPath:  c.K0sVars.AdminKubeConfigPath,
-			APIPort:         nodeConfig.Spec.API.Port,
-		})
+			nodeComponents.Add(ctx, &cplb.Keepalived{
+				K0sVars:         c.K0sVars,
+				Config:          cplbCfg.Keepalived,
+				DetailedLogging: debug,
+				LogConfig:       debug,
+				KubeConfigPath:  c.K0sVars.AdminKubeConfigPath,
+				APIPort:         nodeConfig.Spec.API.Port,
+				Address:         nodeConfig.Spec.API.Address,
+			})
+		}
 	}
 
+	var konnectivityServerCount controller.KonnectivityServerCounter
 	enableKonnectivity := controllerMode != config.SingleNodeMode && !slices.Contains(flags.DisableComponents, constant.KonnectivityServerComponentName)
 
 	if enableKonnectivity {
@@ -322,7 +330,10 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 			K0sVars:      c.K0sVars,
 			LogLevel:     c.LogLevels.Konnectivity,
 			EventEmitter: prober.NewEventEmitter(),
-			ServerCount:  numActiveControllers.Peek,
+			ServerCount: func() (uint, <-chan struct{}) {
+				count, changed := konnectivityServerCount()
+				return count.Count, changed
+			},
 		})
 	}
 
@@ -342,13 +353,32 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 		return fmt.Errorf("failed to determine node name: %w", err)
 	}
 
-	if !singleController {
-		nodeComponents.Add(ctx, &leasecounter.Component{
-			NodeName:              nodeName,
-			InvocationID:          c.K0sVars.InvocationID,
-			KubeClientFactory:     adminClientFactory,
-			UpdateControllerCount: numActiveControllers.Set,
-		})
+	if singleController {
+		numActiveControllers.Set(1)
+		konnectivityServerCount = func() (controller.KonnectivityServerCount, <-chan struct{}) {
+			return controller.KonnectivityServerCount{Count: 1}, nil
+		}
+	} else {
+		leaseCounter := &leasecounter.Component{
+			NodeName:          nodeName,
+			InvocationID:      c.K0sVars.InvocationID,
+			KubeClientFactory: adminClientFactory,
+			UpdateLeases: func(leases leasecounter.Leases) *leasecounter.KonnectivityState {
+				numActiveControllers.Set(leases.ActiveCount)
+				return nil
+			},
+		}
+		if enableKonnectivity {
+			var debouncer controller.KonnectivityServerCountDebouncer
+			konnectivityServerCount = debouncer.Peek
+			update := leaseCounter.UpdateLeases
+			leaseCounter.UpdateLeases = func(leases leasecounter.Leases) *leasecounter.KonnectivityState {
+				update(leases)
+				return debouncer.Update(leases)
+			}
+		}
+
+		nodeComponents.Add(ctx, leaseCounter)
 	}
 
 	var leaderElector interface {
@@ -427,12 +457,14 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 		Socket: c.K0sVars.StatusSocketPath,
 	}
 	if controllerMode.WorkloadsEnabled() {
-		// The status component must use the same Kubernetes client configuration as
-		// the embedded kubelet, otherwise the API connectivity check would be
-		// inaccurate. For embedded workers, this is always the "direct"
-		// configuration.
+		// The worker installs the real factory once it starts.
+		workerInterface.workerClientFactory.Store(new(kubernetes.ClientFactoryInterface(&kubernetes.ClientFactory{
+			LoadRESTConfig: func() (*rest.Config, error) { return nil, errors.New("worker not started yet") },
+		})))
 		statusComponent.StatusInformation.Workloads = true
-		statusComponent.CertManager = worker.NewCertificateManager(worker.DirectKubeletKubeconfigPath(c.K0sVars))
+		statusComponent.GetWorkerClientFactory = func() kubernetes.ClientFactoryInterface {
+			return *workerInterface.workerClientFactory.Load()
+		}
 	}
 	nodeComponents.Add(ctx, &statusComponent)
 
@@ -478,7 +510,7 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 			nodeConfig,
 		))
 
-		configSource, err = clusterconfig.NewAPIConfigSource(adminClientFactory)
+		configSource, err = clusterconfig.NewAPIConfigSource(adminClientFactory, leaderElector.CurrentStatus)
 		if err != nil {
 			return err
 		}
@@ -545,7 +577,14 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 			return fmt.Errorf("failed to create Calico component: %w", err)
 		}
 		clusterComponents.Add(ctx, calico)
-		clusterComponents.Add(ctx, controller.NewKubeRouter(c.K0sVars, nodeConfig.Spec.PrimaryAddressFamily(), nodeConfig.Spec.Network.BuildServiceCIDR(nodeConfig.Spec.PrimaryAddressFamily())))
+		primaryAddressFamily := nodeConfig.Spec.PrimaryAddressFamily()
+		clusterComponents.Add(ctx, controller.NewKubeRouter(
+			c.K0sVars,
+			nodeConfig.Spec.API.APIAddressURL(),
+			primaryAddressFamily,
+			nodeConfig.Spec.Network.BuildServiceCIDR(primaryAddressFamily),
+			nodeConfig.Spec.Network.IsSingleStackIPv6(),
+		))
 	}
 
 	if !slices.Contains(flags.DisableComponents, constant.MetricsServerComponentName) {
@@ -595,7 +634,7 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 			ManifestsDir:           c.K0sVars.ManifestsDir,
 			KonnectivityServerHost: cmp.Or(nodeConfig.Spec.API.ExternalHost(), nodeConfig.Spec.API.Address),
 			EventEmitter:           prober.NewEventEmitter(),
-			ServerCount:            numActiveControllers.Peek,
+			ServerCount:            konnectivityServerCount,
 		})
 	}
 
@@ -613,7 +652,8 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 			K0sVars:               c.K0sVars,
 			DisableLeaderElection: singleController,
 			ServiceClusterIPRange: nodeConfig.Spec.Network.BuildServiceCIDR(nodeConfig.Spec.PrimaryAddressFamily()),
-			PrimaryAddressFamily:  nodeConfig.Spec.PrimaryAddressFamily(),
+			ClusterCIDR:           nodeConfig.Spec.Network.BuildPodCIDR(nodeConfig.Spec.PrimaryAddressFamily()),
+			SingleStackIPv6:       nodeConfig.Spec.Network.IsSingleStackIPv6(),
 			ExtraArgs:             flags.KubeControllerManagerExtraArgs,
 		})
 	}
@@ -735,8 +775,9 @@ func (c *command) startWorker(ctx context.Context, nodeName apitypes.NodeName, k
 }
 
 type embeddingController struct {
-	opts         *config.ControllerOptions
-	usesIPTables bool
+	opts                *config.ControllerOptions
+	usesIPTables        bool
+	workerClientFactory atomic.Pointer[kubernetes.ClientFactoryInterface]
 }
 
 // IsSingleNode implements [workercmd.EmbeddingController].
@@ -747,6 +788,14 @@ func (c *embeddingController) IsSingleNode() bool {
 // UsesIPTables implements [worker.EmbeddingController].
 func (c *embeddingController) UsesIPTables() bool {
 	return c.usesIPTables
+}
+
+// SetWorkerClientFactory implements [worker.EmbeddingController].
+func (c *embeddingController) SetWorkerClientFactory(cf kubernetes.ClientFactoryInterface) {
+	if cf == nil {
+		panic("can't set a nil worker client factory")
+	}
+	c.workerClientFactory.Store(&cf)
 }
 
 // If we've got an etcd data directory in place for embedded etcd, or a ca for

@@ -30,7 +30,7 @@ metadata:
   name: example
   namespace: default
 spec:
-  channel: edge_release
+  channel: stable
   updateServer: https://updates.k0sproject.io/
   upgradeStrategy:
     type: periodic
@@ -42,6 +42,35 @@ spec:
   planSpec: # This defines the plan to be created IF there are updates available
     ...
 ```
+
+## Update channels
+
+An update channel is a path on an update server that announces exactly one
+k0s version. Autopilot resolves the channel URL from `spec.updateServer` and
+`spec.channel`.
+
+### Channels published with the k0s documentation
+
+| Channel          | URL                                          | Content                                                   |
+|------------------|----------------------------------------------|-----------------------------------------------------------|
+| `stable_release` | <https://docs.k0sproject.io/stable_release>  | Newest k0s release, excluding pre-releases                |
+| `edge_release`   | <https://docs.k0sproject.io/edge_release>    | Newest k0s release, including alpha, beta and RC versions |
+| `stable.txt`     | <https://docs.k0sproject.io/stable.txt>      | Version string only, excluding pre-releases               |
+| `latest.txt`     | <https://docs.k0sproject.io/latest.txt>      | Version string only, including pre-releases               |
+
+`stable_release` and `edge_release` use the format of the deprecated `cron`
+upgrade strategy. The plain-text files are intended for scripts and CI pipelines:
+
+```shell
+curl -sSL https://docs.k0sproject.io/stable.txt
+```
+
+**Note:** The `periodic` upgrade strategy requests `<updateServer>/<channel>/index.yaml` and cannot consume the files above.
+
+### Default update server
+
+If `spec.updateServer` and `spec.channel` are not set, autopilot uses
+`https://updates.k0sproject.io` with channel `stable`.
 
 ## Safeguards
 
@@ -89,6 +118,13 @@ additional changes to the plan (other than status) will be recognized.
 
 * Each `update` object payload can provide an optional `sha256` hash of the update content
   (specified in `url`), which is compared against the update content after it downloads.
+* If no `sha256` hash is provided, the downloaded content is installed as-is,
+  without any integrity verification. Whoever can serve or alter the response
+  for the `url` then controls what gets installed and run as whatever user k0s
+  runs as (usually root) on the target nodes. Always provide a `sha256` hash for
+  production plans, and use `https` URLs so that the download is protected in
+  transit as well. Plain `http` URLs without a hash are only appropriate in
+  isolated lab environments.
 
 ## Configuration
 
@@ -174,6 +210,7 @@ this has not been tested.
 #### `spec.commands[].k0supdate.platforms.*.sha256 <string> (optional)`
 
 * If a SHA256 hash is provided for the binary, the completed downloaded will be verified against it.
+* If omitted, the download is not verified. See [Update Payload Verification].
 
 #### `spec.commands[].k0supdate.targets.controllers <object> (optional)`
 
@@ -212,6 +249,7 @@ this has not been tested.
 #### `spec.commands[].airgapupdate.platforms.*.sha256 <string> (optional)`
 
 * If a SHA256 hash is provided for the binary, the completed downloaded will be verified against it.
+* If omitted, the download is not verified. See [Update Payload Verification].
 
 #### `spec.commands[].airgapupdate.workers <object> (optional)`
 
@@ -361,7 +399,7 @@ Similar to the **Plan Status**, the individual nodes can have their own statuses
 
 #### `spec.channel <string> (optional)`
 
-* Update channel to use. Supported values: `stable`(default), `unstable`.
+* Update channel to use. Defaults to `stable`.  See [update channels](#update-channels).
 
 #### `spec.updateServer <string> (optional)`
 
@@ -456,3 +494,5 @@ https://kubernetes.io/releases/version-skew-policy/
 
 > Make sure that your controllers are at the desired version **first** before
 > upgrading workers.
+
+[Update Payload Verification]: #update-payload-verification

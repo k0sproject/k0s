@@ -6,8 +6,9 @@ package v1beta1
 import (
 	"testing"
 
-	"github.com/k0sproject/k0s/pkg/featuregate"
+	"github.com/k0sproject/k0s/internal/featuregate"
 	"github.com/stretchr/testify/suite"
+	"sigs.k8s.io/yaml"
 )
 
 type NetworkSuite struct {
@@ -173,6 +174,43 @@ spec:
 	s.Equal("Never", n.Calico.Overlay)
 }
 
+func (s *NetworkSuite) TestCalicoMTURoundTrip() {
+	for _, test := range []struct {
+		name     string
+		mtu      string
+		expected int
+	}{
+		{"unset", "", 1450},
+		{"auto", "mtu: 0", 0},
+		{"explicit", "mtu: 1400", 1400},
+	} {
+		s.Run(test.name, func() {
+			c, err := ConfigFromBytes([]byte(`
+apiVersion: k0s.k0sproject.io/v1beta1
+kind: ClusterConfig
+spec:
+  network:
+    provider: calico
+    calico:
+      mode: vxlan
+      ` + test.mtu + `
+`))
+			s.Require().NoError(err)
+			s.Equal(test.expected, c.Spec.Network.Calico.MTU)
+
+			// The config gets written out and read back, e.g. when it's
+			// stored in the API server. The MTU must survive this.
+			data, err := yaml.Marshal(c)
+			s.Require().NoError(err)
+			c, err = ConfigFromBytes(data)
+			s.Require().NoError(err)
+			s.Equal(test.expected, c.Spec.Network.Calico.MTU)
+		})
+	}
+
+	s.Equal(1450, DefaultCalico().MTU)
+}
+
 func (s *NetworkSuite) TestKubeRouterDefaultsAfterMarshaling() {
 	yamlData := []byte(`
 apiVersion: k0s.k0sproject.io/v1beta1
@@ -323,19 +361,40 @@ func (s *NetworkSuite) TestValidation() {
 		}
 	})
 
-	s.Run("invalid_ipv6_service_cidr_prefix_too_large", func() {
+	s.Run("large_ipv6_service_cidrs_are_valid", func() {
 		fg := featuregate.FeatureGates{}
 		s.NoError(fg.Set("IPv6SingleStack=true"))
 		defer func() { featuregate.FlushDefaultFeatureGates(s.T()) }()
 
-		n := DefaultNetwork()
-		n.PodCIDR = "fd00::/108"
-		n.ServiceCIDR = "fd01::/120"
-
-		errors := n.Validate()
-		if s.Len(errors, 1) {
-			s.ErrorContains(errors[0], "IPv6 service CIDR prefix must be <= 108")
+		for _, cidr := range []string{"fd01::/120", "fdc0:1::/104", "fd01::/64"} {
+			n := DefaultNetwork()
+			n.PodCIDR = "fd00::/108"
+			n.ServiceCIDR = cidr
+			s.Empty(n.Validate(), "service CIDR %s", cidr)
 		}
+
+		n := DefaultNetwork()
+		n.Calico = DefaultCalico()
+		n.Calico.Mode = CalicoModeBIRD
+		n.DualStack = DefaultDualStack()
+		n.DualStack.Enabled = true
+		n.KubeProxy.Mode = "ipvs"
+		n.DualStack.IPv6PodCIDR = "fd00::/108"
+		n.DualStack.IPv6ServiceCIDR = "fdc0:1::/104"
+		s.Empty(n.Validate())
+	})
+
+	s.Run("accepts dual-stack with Calico in VXLAN mode", func() {
+		n := DefaultNetwork()
+		n.Provider = "calico"
+		n.Calico = DefaultCalico()
+		n.Calico.Mode = CalicoModeVXLAN
+		n.DualStack = DefaultDualStack()
+		n.DualStack.Enabled = true
+		n.KubeProxy.Mode = "ipvs"
+		n.DualStack.IPv6PodCIDR = "fd00::/108"
+		n.DualStack.IPv6ServiceCIDR = "fdc0:1::/104"
+		s.Empty(n.Validate())
 	})
 
 	s.Run("invalid_ipv6_pod_cidr", func() {
@@ -444,6 +503,18 @@ func (s *NetworkSuite) TestValidation() {
 		fg := featuregate.FeatureGates{}
 		s.NoError(fg.Set(""), "Expected no error when setting empty feature gates")
 		defer func() { featuregate.FlushDefaultFeatureGates(s.T()) }()
+
+		n := DefaultNetwork()
+		n.PodCIDR = "fd00::/108"
+		n.ServiceCIDR = "fd01::/108"
+		errors := n.Validate()
+		if s.Len(errors, 1) {
+			s.ErrorContains(errors[0], "feature gate IPv6SingleStack must be explicitly enabled to use IPv6 single stack")
+		}
+	})
+
+	s.Run("invalid_single_stack_ipv6_unset_feature_gates", func() {
+		featuregate.FlushDefaultFeatureGates(s.T())
 
 		n := DefaultNetwork()
 		n.PodCIDR = "fd00::/108"

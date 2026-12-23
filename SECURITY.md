@@ -32,20 +32,19 @@ We follow the upstream Kubernetes [EOL policy] which means the following version
 
 k0s supports responsible disclosure and endeavors to resolve security issues in a reasonable timeframe.
 
-To report a vulnerability, either:
+Do not report security issues in public GitHub issues, pull requests or
+discussions.
 
-1. Report it on Github directly by following the procedure described here:
+To report a vulnerability, use GitHub's [private security reporting]:
 
-   * Navigate to the [Security tab] on the repository
-   * Click on 'Advisories'
-   * Click on 'Report a vulnerability'
-   * Detail the issue, see below for some examples of info that might be useful including.
+* Navigate to the [Security tab] on the repository
+* Click on 'Advisories'
+* Click on 'Report a vulnerability'
+* Detail the issue, see below for some examples of info that might be useful including.
 
-2. Send an email to cncf-k0s-maintainers@lists.cncf.io detailing the issue, see below for some examples of info that might be useful including.
+This provides a private channel where the reporter(s) and maintainers coordinate the fix and the disclosure before anything is made public.
 
-    The reporter(s) can typically expect a response within 24 hours acknowledging the issue was received. If a response is not received within 24 hours, please reach out to any of the [maintainers] directly to confirm receipt of the issue.
-
-Prefer using GitHub's [private security reporting] system as it provides a secure channel for communication and allows the reporter and maintainers to coordinate the disclosure and the fix before public disclosure.
+The reporter(s) can typically expect a response within 24 hours acknowledging the issue was received. If a response is not received within 24 hours, please reach out to any of the [maintainers] directly to confirm receipt of the issue.
 
 [private security reporting]: https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability
 [Security tab]: https://github.com/k0sproject/k0s/security

@@ -4,11 +4,10 @@
 package controller
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -25,6 +24,7 @@ import (
 	"github.com/k0sproject/k0s/pkg/applier"
 	"github.com/k0sproject/k0s/pkg/component/featuregates"
 	"github.com/k0sproject/k0s/pkg/component/manager"
+	"github.com/k0sproject/k0s/pkg/component/worker/nllb"
 	"github.com/k0sproject/k0s/pkg/config"
 	"github.com/k0sproject/k0s/pkg/constant"
 	"github.com/k0sproject/k0s/static"
@@ -69,7 +69,7 @@ func NewKubeProxy(k0sVars *config.CfgVars, nodeConfig *v1beta1.ClusterConfig, ha
 }
 
 func (k *KubeProxy) Init(context.Context) error {
-	return dir.Init(k.manifestDir, constant.ManifestsDirMode)
+	return nil
 }
 
 func (k *KubeProxy) Start(context.Context) error {
@@ -161,56 +161,57 @@ func (k *KubeProxy) Stop() error {
 }
 
 func (k *KubeProxy) updateManifests(cfg *proxyConfig, includeWindows bool) error {
-	return file.AtomicWithTarget(filepath.Join(k.manifestDir, "kube-proxy.yaml")).
-		Do(func(unbuffered file.AtomicWriter) error {
-			buf := bufio.NewWriter(unbuffered)
+	var buf bytes.Buffer
 
-			templateData := struct {
-				*kubeProxyTemplateData
-				ConfigHash string
-			}{
-				kubeProxyTemplateData: &cfg.TemplateData,
-			}
+	templateData := struct {
+		*kubeProxyTemplateData
+		ConfigHash string
+	}{
+		kubeProxyTemplateData: &cfg.TemplateData,
+	}
 
-			if configMap, err := cfg.ConfigMapData.toConfigMap(); err != nil {
-				return err
-			} else {
-				hasher := sha256.New()
-				buf := io.MultiWriter(hasher, buf)
-				codec := applier.CodecFor(kubernetesscheme.Scheme)
-				if err := codec.Encode(configMap, buf); err != nil {
-					return err
-				}
-				templateData.ConfigHash = base64.RawURLEncoding.EncodeToString(hasher.Sum(nil))
-			}
+	if configMap, err := cfg.ConfigMapData.toConfigMap(); err != nil {
+		return err
+	} else {
+		hasher := sha256.New()
+		w := io.MultiWriter(hasher, &buf)
+		codec := applier.CodecFor(kubernetesscheme.Scheme)
+		if err := codec.Encode(configMap, w); err != nil {
+			return err
+		}
+		templateData.ConfigHash = base64.RawURLEncoding.EncodeToString(hasher.Sum(nil))
+	}
 
-			if err := (&templatewriter.TemplateWriter{
-				Name:     "kube-proxy",
-				Template: proxyTemplate,
-				Data:     &templateData,
-				Patches:  cfg.Patches,
-			}).WriteToBuffer(buf); err != nil {
-				return err
-			}
+	if err := (&templatewriter.TemplateWriter{
+		Name:     "kube-proxy",
+		Template: proxyTemplate,
+		Data:     &templateData,
+		Patches:  cfg.Patches,
+	}).WriteToBuffer(&buf); err != nil {
+		return err
+	}
 
-			if includeWindows {
-				proxyWindowsTemplate, err := fs.ReadFile(static.WindowsManifests, "DaemonSet/kube-proxy-windows.yaml")
-				if err != nil {
-					return err
-				}
+	if includeWindows {
+		proxyWindowsTemplate, err := fs.ReadFile(static.WindowsManifests, "DaemonSet/kube-proxy-windows.yaml")
+		if err != nil {
+			return err
+		}
 
-				if err := (&templatewriter.TemplateWriter{
-					Name:     "kube-proxy-windows",
-					Template: string(proxyWindowsTemplate),
-					Data:     &templateData,
-					Patches:  cfg.Patches,
-				}).WriteToBuffer(buf); err != nil {
-					return err
-				}
-			}
+		if err := (&templatewriter.TemplateWriter{
+			Name:     "kube-proxy-windows",
+			Template: string(proxyWindowsTemplate),
+			Data:     &templateData,
+			Patches:  cfg.Patches,
+		}).WriteToBuffer(&buf); err != nil {
+			return err
+		}
+	}
 
-			return buf.Flush()
-		})
+	if err := dir.Init(k.manifestDir, constant.ManifestsDirMode); err != nil {
+		return err
+	}
+
+	return file.AtomicWithTarget(filepath.Join(k.manifestDir, "kube-proxy.yaml")).Write(buf.Bytes())
 }
 
 func (k *KubeProxy) getConfig(clusterConfig *v1beta1.ClusterConfig) *proxyConfig {
@@ -219,8 +220,9 @@ func (k *KubeProxy) getConfig(clusterConfig *v1beta1.ClusterConfig) *proxyConfig
 	}
 
 	controlPlaneEndpoint := k.nodeConfig.Spec.API.APIAddressURL()
-	nllb := clusterConfig.Spec.Network.NodeLocalLoadBalancing
-	if nllb.IsEnabled() {
+	if nllbURL, err := nllb.APIServerURL(clusterConfig.Spec.Network.NodeLocalLoadBalancing); err != nil {
+		k.log.WithError(err).Warn("Using cluster-wide API server address: ", controlPlaneEndpoint)
+	} else if nllbURL != nil {
 		// FIXME: Transitions from non-node-local load balanced to node-local
 		// load balanced setups will be problematic: The controller will update
 		// the DaemonSet with localhost, but the worker nodes won't reconcile
@@ -229,31 +231,8 @@ func (k *KubeProxy) getConfig(clusterConfig *v1beta1.ClusterConfig) *proxyConfig
 		// the same limitation, but that will be less grave, as the node-local
 		// load balancers will remain operational until the next node restart
 		// and the proxy will stay connected.
-
-		switch nllb.Type {
-		case v1beta1.NllbTypeEnvoyProxy:
-			k.log.Debug("Enabling node-local load balancing via ", nllb.Type)
-
-			// FIXME: This is not exactly on par with the way it's implemented
-			// on the worker side, i.e. there's no fallback if localhost doesn't
-			// resolve to a loopback address. But this would require some
-			// shenanigans to pull in node-specific values here. A possible
-			// solution would be to convert kube-proxy to a static Pod as well.
-			controlPlaneEndpoint = fmt.Sprintf("https://localhost:%d", nllb.EnvoyProxy.APIServerBindPort)
-
-		case v1beta1.NllbTypeTraefik:
-			k.log.Debug("Enabling node-local load balancing via ", nllb.Type)
-
-			// FIXME: This is not exactly on par with the way it's implemented
-			// on the worker side, i.e. there's no fallback if localhost doesn't
-			// resolve to a loopback address. But this would require some
-			// shenanigans to pull in node-specific values here. A possible
-			// solution would be to convert kube-proxy to a static Pod as well.
-			controlPlaneEndpoint = fmt.Sprintf("https://localhost:%d", nllb.Traefik.APIServerBindPort)
-
-		default:
-			k.log.Warnf("Unsupported node-local load balancer type (%q), using %q as control plane endpoint", nllb.Type, controlPlaneEndpoint)
-		}
+		controlPlaneEndpoint = nllbURL.String()
+		k.log.Debug("Using node-local load balanced API server URL: ", controlPlaneEndpoint)
 	}
 	args := stringmap.StringMap{
 		"config":            "/var/lib/kube-proxy/config.conf",
@@ -283,8 +262,8 @@ func (k *KubeProxy) getConfig(clusterConfig *v1beta1.ClusterConfig) *proxyConfig
 				ClientConnection: configv1alpha1.ClientConnectionConfiguration{
 					Kubeconfig: "/var/lib/kube-proxy/kubeconfig.conf",
 				},
-				ClusterCIDR:        clusterConfig.Spec.Network.BuildPodCIDR(k.nodeConfig.Spec.PrimaryAddressFamily()),
-				FeatureGates:       featuregates.ToMap(clusterConfig.Spec.FeatureGates, "kube-proxy"),
+				ClusterCIDR:        k.nodeConfig.Spec.Network.BuildPodCIDR(k.nodeConfig.Spec.PrimaryAddressFamily()),
+				FeatureGates:       featuregates.ToMap(clusterConfig.Spec.FeatureGates, v1beta1.FeatureComponentKubeProxy),
 				Mode:               kubeproxyv1alpha1.ProxyMode(kubeProxy.Mode),
 				MetricsBindAddress: kubeProxy.MetricsBindAddress,
 				HealthzBindAddress: kubeProxy.HealthzBindAddress,

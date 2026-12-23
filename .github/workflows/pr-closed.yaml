@@ -1,8 +1,15 @@
 name: Pull request closed
+
+# This workflow runs with elevated trust on pull requests from forks. It must
+# never check out or execute pull request code. It only deletes the Actions
+# caches that were scoped to the closed pull request.
+
 on:
   pull_request_target:
     types:
       - closed
+
+permissions: {}
 
 jobs:
   # Based on https://github.com/actions/cache/blob/v4.2.0/tips-and-workarounds.md#force-deletion-of-caches-overriding-default-cache-eviction-policy

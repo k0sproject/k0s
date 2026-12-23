@@ -21,10 +21,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/k0sproject/k0s/internal/k0scontext"
 	"github.com/k0sproject/k0s/pkg/apis/k0s/v1beta1"
 	"github.com/k0sproject/k0s/pkg/component/controller"
 	"github.com/k0sproject/k0s/pkg/component/controller/leaderelector"
-	"github.com/k0sproject/k0s/pkg/k0scontext"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
 	certv1 "k8s.io/api/certificates/v1"
@@ -38,7 +38,6 @@ import (
 	"github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	kubernetesfake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 )
 
@@ -94,6 +93,13 @@ func TestCSRApprover(t *testing.T) {
 			claiming.Status.Addresses = append(claiming.Status.Addresses, corev1.NodeAddress{Type: addressType, Address: address})
 		}
 		return []runtime.Object{claiming}
+	}
+
+	// Returns the valid template with an additional IP address.
+	templateWithIP := func(address string) *x509.CertificateRequest {
+		t := validTemplate()
+		t.IPAddresses = append(t.IPAddresses, net.ParseIP(address))
+		return t
 	}
 
 	type reviewMode uint8
@@ -373,6 +379,56 @@ func TestCSRApprover(t *testing.T) {
 			}(),
 			expectedErr: `DNSNames[1]: forbidden: "foo.bar.example.com": reserved for in-cluster services`,
 		},
+		// Addresses that kubelets never claim for themselves are rejected, even
+		// if the node reports them.
+		{
+			testCase:    "certificate for a loopback address",
+			objects:     nodeClaiming("127.0.0.1"),
+			template:    templateWithIP("127.0.0.1"),
+			expectedErr: `IPAddresses[1]: forbidden: "127.0.0.1": is a loopback address`,
+		},
+		{
+			testCase:    "certificate for an IPv6 loopback address",
+			objects:     nodeClaiming("::1"),
+			template:    templateWithIP("::1"),
+			expectedErr: `IPAddresses[1]: forbidden: "::1": is a loopback address`,
+		},
+		{
+			testCase:    "certificate for a link-local address",
+			objects:     nodeClaiming("169.254.169.254"),
+			template:    templateWithIP("169.254.169.254"),
+			expectedErr: `IPAddresses[1]: forbidden: "169.254.169.254": is a link-local address`,
+		},
+		{
+			testCase:    "certificate for an IPv6 link-local address",
+			objects:     nodeClaiming("fe80::1"),
+			template:    templateWithIP("fe80::1"),
+			expectedErr: `IPAddresses[1]: forbidden: "fe80::1": is a link-local address`,
+		},
+		{
+			testCase:    "certificate for a multicast address",
+			objects:     nodeClaiming("224.0.0.251"),
+			template:    templateWithIP("224.0.0.251"),
+			expectedErr: `IPAddresses[1]: forbidden: "224.0.0.251": is a multicast address`,
+		},
+		{
+			testCase:    "certificate for an IPv6 interface-local multicast address",
+			objects:     nodeClaiming("ff01::1"),
+			template:    templateWithIP("ff01::1"),
+			expectedErr: `IPAddresses[1]: forbidden: "ff01::1": is a multicast address`,
+		},
+		{
+			testCase:    "certificate for the unspecified address",
+			objects:     nodeClaiming("0.0.0.0"),
+			template:    templateWithIP("0.0.0.0"),
+			expectedErr: `IPAddresses[1]: forbidden: "0.0.0.0": is an unspecified address`,
+		},
+		{
+			testCase:    "certificate for the IPv6 unspecified address",
+			objects:     nodeClaiming("::"),
+			template:    templateWithIP("::"),
+			expectedErr: `IPAddresses[1]: forbidden: "::": is an unspecified address`,
+		},
 	} {
 		t.Run(tt.testCase, func(t *testing.T) {
 			if tt.username == "" {
@@ -390,7 +446,7 @@ func TestCSRApprover(t *testing.T) {
 
 			synctest.Test(t, func(t *testing.T) {
 				fakeFactory := testutil.NewFakeClientFactory(tt.objects...)
-				client := fakeFactory.Client.(*kubernetesfake.Clientset)
+				client := fakeFactory.Client
 
 				if tt.reviewMode != reviewModeNone {
 					// Allow the SubjectAccessReview, so that it's actually the
@@ -471,7 +527,7 @@ func TestCSRApprover(t *testing.T) {
 
 		synctest.Test(t, func(t *testing.T) {
 			fakeFactory := testutil.NewFakeClientFactory(objects...)
-			client := fakeFactory.Client.(*kubernetesfake.Clientset)
+			client := fakeFactory.Client
 
 			client.PrependReactor("create", "subjectaccessreviews", func(action k8stesting.Action) (bool, runtime.Object, error) {
 				sar := action.(k8stesting.CreateAction).GetObject().(*authorizationv1.SubjectAccessReview)
@@ -509,7 +565,7 @@ func TestCSRApprover(t *testing.T) {
 
 		synctest.Test(t, func(t *testing.T) {
 			fakeFactory := testutil.NewFakeClientFactory(node, csr1, csr2, csr3)
-			client := fakeFactory.Client.(*kubernetesfake.Clientset)
+			client := fakeFactory.Client
 
 			client.PrependReactor("create", "subjectaccessreviews", func(action k8stesting.Action) (bool, runtime.Object, error) {
 				sar := action.(k8stesting.CreateAction).GetObject().(*authorizationv1.SubjectAccessReview)

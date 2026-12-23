@@ -70,8 +70,8 @@ func TestRequireContainerdV2ConfigSnippets(t *testing.T) {
 		writeFile(t, dir, "valid.toml", `
 version = 3
 
-[plugins."io.containerd.cri.v1.runtime"]
-  sandbox_image = "registry.k8s.io/pause:3.10"
+[plugins."io.containerd.cri.v1.images".pinned_images]
+  sandbox = "the-pause-image"
 `)
 
 		p := probes.NewRootProbes()
@@ -84,11 +84,30 @@ version = 3
 		assert.Len(t, rep.passes, 2) // one for the directory, one for the file
 	})
 
+	t.Run("valid version 4 file passes", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "valid.toml", `
+version = 4
+
+[plugins."io.containerd.server.v1.debug"]
+  address = "/the/debug/socket"
+`)
+
+		p := probes.NewRootProbes()
+		probes.RequireContainerdV2ConfigSnippets(p, dir)
+
+		rep := &recordingReporter{}
+		require.NoError(t, p.Probe(rep))
+		assert.Empty(t, rep.rejections, "Version 4 is understood by containerd and should be accepted")
+		assert.Empty(t, rep.errors)
+		assert.Len(t, rep.passes, 2, "Expected one pass for the directory and one for the file")
+	})
+
 	t.Run("file without version field passes", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "noversion.toml", `
-[plugins."io.containerd.cri.v1.runtime"]
-  sandbox_image = "registry.k8s.io/pause:3.10"
+[plugins."io.containerd.cri.v1.images".pinned_images]
+  sandbox = "the-pause-image"
 `)
 
 		p := probes.NewRootProbes()
@@ -112,7 +131,20 @@ version = 3
 		require.Len(t, rep.rejections, 1)
 
 		msg := rep.rejections[0]
-		assert.Contains(t, msg, "expected 3, got 2")
+		assert.Contains(t, msg, "expected at least 3, got 2")
+	})
+
+	t.Run("version 5 is not yet understood by containerd", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "future.toml", "version = 5\n")
+
+		p := probes.NewRootProbes()
+		probes.RequireContainerdV2ConfigSnippets(p, dir)
+
+		rep := &recordingReporter{}
+		require.NoError(t, p.Probe(rep))
+		require.Len(t, rep.rejections, 1, "Versions newer than what containerd understands should be rejected")
+		assert.Contains(t, rep.rejections[0], "got 5")
 	})
 
 	t.Run("file with v1 CRI plugin key is rejected with remediation", func(t *testing.T) {
@@ -121,7 +153,7 @@ version = 3
 version = 3
 
 [plugins."io.containerd.grpc.v1.cri"]
-  sandbox_image = "registry.k8s.io/pause:3.10"
+  sandbox_image = "the-pause-image"
 `)
 
 		p := probes.NewRootProbes()
@@ -146,7 +178,7 @@ version = 3
 		rep := &recordingReporter{}
 		require.NoError(t, p.Probe(rep))
 		assert.Len(t, rep.rejections, 1)
-		assert.Contains(t, rep.rejections[0], "expected 3, got 2")
+		assert.Contains(t, rep.rejections[0], "expected at least 3, got 2")
 		assert.Len(t, rep.passes, 2) // one for the directory, one for the good file
 	})
 

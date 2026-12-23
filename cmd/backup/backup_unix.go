@@ -6,6 +6,8 @@
 package backup
 
 import (
+	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,9 +15,9 @@ import (
 	"strings"
 
 	"github.com/k0sproject/k0s/cmd/internal"
+	"github.com/k0sproject/k0s/internal/backup"
 	"github.com/k0sproject/k0s/internal/pkg/dir"
 	k0sv1beta1 "github.com/k0sproject/k0s/pkg/apis/k0s/v1beta1"
-	"github.com/k0sproject/k0s/pkg/backup"
 	"github.com/k0sproject/k0s/pkg/component/status"
 	"github.com/k0sproject/k0s/pkg/config"
 
@@ -49,7 +51,11 @@ func NewBackupCmd() *cobra.Command {
 			if nodeConfig.Spec.Storage.Etcd.IsExternalClusterUsed() {
 				return errors.New("command 'k0s backup' does not support external etcd cluster")
 			}
-			return c.backup(nodeConfig, savePath, cmd.OutOrStdout())
+			out := bufio.NewWriter(cmd.OutOrStdout())
+			if err := c.backup(cmd.Context(), nodeConfig, savePath, out); err != nil {
+				return err
+			}
+			return out.Flush()
 		},
 	}
 
@@ -62,7 +68,7 @@ func NewBackupCmd() *cobra.Command {
 	return cmd
 }
 
-func (c *command) backup(nodeConfig *k0sv1beta1.ClusterConfig, savePath string, out io.Writer) error {
+func (c *command) backup(ctx context.Context, nodeConfig *k0sv1beta1.ClusterConfig, savePath string, out io.Writer) error {
 	if os.Geteuid() != 0 {
 		return errors.New("this command must be run as root")
 	}
@@ -86,7 +92,7 @@ func (c *command) backup(nodeConfig *k0sv1beta1.ClusterConfig, savePath string, 
 		if err != nil {
 			return err
 		}
-		return mgr.RunBackup(nodeConfig.Spec, c.K0sVars, savePath, out)
+		return mgr.RunBackup(ctx, nodeConfig.Spec, c.K0sVars, savePath, out)
 	}
 	return fmt.Errorf("backup command must be run on the controller node, have `%s`", status.Role)
 }

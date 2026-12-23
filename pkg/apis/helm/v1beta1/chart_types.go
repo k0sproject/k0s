@@ -60,7 +60,12 @@ type ChartSpec struct {
 	Timeout     string `json:"timeout,omitempty"`
 	// ForceUpgrade when set to false, disables the use of the "--force" flag when upgrading the chart (default: true).
 	ForceUpgrade *bool `json:"forceUpgrade,omitempty"`
-	Order        int   `json:"order,omitempty"`
+	// HistoryMax limits the number of revisions retained for the release. "0" disables the limit.
+	// +kubebuilder:default=0
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	HistoryMax int32 `json:"historyMax"`
+	Order      int   `json:"order,omitempty"`
 	// Repository configuration for the chart. When specified, the chart will use this
 	// repository configuration instead of looking up a repository from the cluster-level
 	// repository cache. This enables self-contained Chart resources.

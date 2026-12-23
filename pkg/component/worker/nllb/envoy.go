@@ -24,7 +24,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/utils/ptr"
 
 	"github.com/sirupsen/logrus"
 )
@@ -34,8 +33,9 @@ import (
 type envoyProxy struct {
 	log logrus.FieldLogger
 
-	dir        string
-	staticPods worker.StaticPods
+	dir         string
+	staticPods  worker.StaticPods
+	setManifest func(context.Context, worker.StaticPod, *corev1.Pod) error
 
 	pod    worker.StaticPod
 	config *envoyConfig
@@ -153,7 +153,7 @@ func (e *envoyProxy) start(ctx context.Context, profile workerconfig.Profile, ap
 		return err
 	}
 
-	err = e.provision()
+	err = e.provision(ctx)
 	if err != nil {
 		return err
 	}
@@ -238,9 +238,9 @@ func writeEnvoyConfigFiles(params *envoyParams, filesParams *envoyFilesParams) e
 	return errors.Join(errs...)
 }
 
-func (e *envoyProxy) provision() error {
+func (e *envoyProxy) provision(ctx context.Context) error {
 	manifest := makePodManifest(&e.config.envoyParams, &e.config.envoyPodParams)
-	if err := e.pod.SetManifest(manifest); err != nil {
+	if err := e.setManifest(ctx, e.pod, manifest); err != nil {
 		return err
 	}
 
@@ -248,14 +248,14 @@ func (e *envoyProxy) provision() error {
 	return nil
 }
 
-func makePodManifest(params *envoyParams, podParams *envoyPodParams) corev1.Pod {
+func makePodManifest(params *envoyParams, podParams *envoyPodParams) *corev1.Pod {
 	ports := []corev1.ContainerPort{
 		{Name: "api-server", ContainerPort: int32(params.apiServerBindPort), Protocol: corev1.ProtocolTCP},
 	}
 	if params.konnectivityServerBindPort != 0 {
 		ports = append(ports, corev1.ContainerPort{Name: "konnectivity", ContainerPort: int32(params.konnectivityServerBindPort), Protocol: corev1.ProtocolTCP})
 	}
-	return corev1.Pod{
+	pod := &corev1.Pod{
 		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Pod"},
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "nllb",
@@ -315,7 +315,7 @@ func makePodManifest(params *envoyParams, podParams *envoyPodParams) corev1.Pod 
 				VolumeSource: corev1.VolumeSource{
 					HostPath: &corev1.HostPathVolumeSource{
 						Path: params.configDir,
-						Type: (*corev1.HostPathType)(ptr.To(string(corev1.HostPathDirectory))),
+						Type: new(corev1.HostPathDirectory),
 					},
 				}},
 			},
@@ -325,6 +325,8 @@ func makePodManifest(params *envoyParams, podParams *envoyPodParams) corev1.Pod 
 			}},
 		},
 	}
+
+	return pod
 }
 
 var envoyBootstrapConfig = template.Must(template.New("Bootstrap").Parse(`

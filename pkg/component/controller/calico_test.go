@@ -6,6 +6,7 @@ package controller
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/k0sproject/k0s/pkg/apis/k0s/v1beta1"
@@ -17,10 +18,11 @@ import (
 )
 
 func TestCalicoManifests(t *testing.T) {
+	nodeConfig := v1beta1.DefaultClusterConfig()
 	newTestInstance := func(t *testing.T) *Calico {
 		manifestsDir := t.TempDir()
 		ctx := t.Context()
-		calico, err := NewCalico(v1beta1.DefaultClusterConfig(), manifestsDir, func() (*bool, <-chan struct{}) { return new(true), nil })
+		calico, err := NewCalico(nodeConfig, manifestsDir, func() (*bool, <-chan struct{}) { return new(true), nil })
 		require.NoError(t, err)
 		require.NoError(t, calico.Init(ctx))
 		require.NoError(t, calico.Start(ctx))
@@ -28,7 +30,7 @@ func TestCalicoManifests(t *testing.T) {
 		return calico
 	}
 
-	clusterConfig := v1beta1.DefaultClusterConfig()
+	clusterConfig := nodeConfig.DeepCopy()
 	clusterConfig.Spec.Network.Calico = v1beta1.DefaultCalico()
 	clusterConfig.Spec.Network.Provider = "calico"
 	clusterConfig.Spec.Network.KubeRouter = nil
@@ -44,9 +46,10 @@ func TestCalicoManifests(t *testing.T) {
 				assert.NotContains(t, entry.Name(), "calico-crd")
 			}
 		}
-		if entries, err := os.ReadDir(filepath.Join(calico.manifestsDir, "calico_init")); assert.NoError(t, err) {
-			assert.Empty(t, entries)
-		}
+		// calico_init is only created lazily, right before the CRDs are
+		// dumped into it, so it must not exist yet.
+		_, err := os.Stat(filepath.Join(calico.manifestsDir, "calico_init"))
+		assert.ErrorIs(t, err, os.ErrNotExist)
 	})
 
 	t.Run("must_have_wireguard_enabled_if_config_has", func(t *testing.T) {
@@ -119,6 +122,65 @@ func TestCalicoManifests(t *testing.T) {
 			spec.RequireContainerHasEnvVariable(t, "calico-node", "IP_AUTODETECTION_METHOD", templateContext.IPAutodetectionMethod)
 		})
 	})
+
+	t.Run("mtu", func(t *testing.T) {
+		for _, test := range []struct {
+			name     string
+			mtu      int
+			expected string
+		}{
+			{"defaults_to_1450", v1beta1.DefaultCalico().MTU, "1450"},
+			{"auto_detected_if_zero", 0, "0"},
+			{"overridden_if_specified", 1400, "1400"},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				clusterConfig := clusterConfig.DeepCopy()
+				clusterConfig.Spec.Network.Calico.MTU = test.mtu
+
+				calico := newTestInstance(t)
+				cfg, err := calico.getConfig(clusterConfig)
+				require.NoError(t, err)
+				require.NoError(t, calico.processConfigChanges(&calicoConfig{&calico.nodeConfig, cfg, true}, nil))
+
+				daemonSetManifestRaw, err := os.ReadFile(filepath.Join(calico.manifestsDir, "calico", "calico-DaemonSet-calico-node.yaml"))
+				require.NoError(t, err, "must have daemon set for calico")
+				spec := daemonSetContainersEnv{}
+				require.NoError(t, yaml.Unmarshal(daemonSetManifestRaw, &spec))
+				for _, varName := range []string{"FELIX_IPINIPMTU", "FELIX_VXLANMTU", "FELIX_WIREGUARDMTU"} {
+					spec.RequireContainerHasEnvVariable(t, "calico-node", varName, test.expected)
+				}
+				assert.Contains(t, string(daemonSetManifestRaw), `"mtu": `+test.expected+",")
+
+				daemonSetManifestRaw, err = os.ReadFile(filepath.Join(calico.manifestsDir, "calico", "calico-DaemonSet-calico-node-windows.yaml"))
+				require.NoError(t, err, "must have daemon set for calico on Windows")
+				spec = daemonSetContainersEnv{}
+				require.NoError(t, yaml.Unmarshal(daemonSetManifestRaw, &spec))
+				spec.RequireContainerHasEnvVariable(t, "install-cni", "CNI_MTU", test.expected)
+				spec.RequireContainerHasEnvVariable(t, "felix", "FELIX_VXLANMTU", test.expected)
+			})
+		}
+	})
+
+	t.Run("pod CIDR comes from node config", func(t *testing.T) {
+		clusterConfig := clusterConfig.DeepCopy()
+		clusterConfig.Spec.Network.PodCIDR = "10.245.0.0/16"
+		require.NotEqual(t,
+			clusterConfig.Spec.Network.PodCIDR,
+			nodeConfig.Spec.Network.PodCIDR,
+			"This test needs different PodCIDRs in node and cluster configs",
+		)
+
+		calico := newTestInstance(t)
+		cfg, err := calico.getConfig(clusterConfig)
+		require.NoError(t, err)
+		require.NoError(t, calico.processConfigChanges(&calicoConfig{&calico.nodeConfig, cfg, false}, nil))
+
+		daemonSetManifestRaw, err := os.ReadFile(filepath.Join(calico.manifestsDir, "calico", "calico-DaemonSet-calico-node.yaml"))
+		require.NoError(t, err, "must have daemon set for calico")
+		spec := daemonSetContainersEnv{}
+		require.NoError(t, yaml.Unmarshal(daemonSetManifestRaw, &spec))
+		spec.RequireContainerHasEnvVariable(t, "calico-node", "CALICO_IPV4POOL_CIDR", "10.244.0.0/16")
+	})
 }
 
 // this structure is needed only for unit tests and basically it describes some fields that are needed to be parsed out of the daemon set manifest
@@ -126,15 +188,9 @@ type daemonSetContainersEnv struct {
 	Spec struct {
 		Template struct {
 			Spec struct {
-				Containers []struct {
-					Name string `yaml:"name"`
-					Env  []struct {
-						Name      string `yaml:"name"`
-						Value     string `yaml:"value"`
-						ValueFrom any    `yaml:"valueFrom"`
-					} `yaml:"env"`
-				} `yaml:"containers"`
-				Volumes []struct {
+				InitContainers []daemonSetContainer `yaml:"initContainers"`
+				Containers     []daemonSetContainer `yaml:"containers"`
+				Volumes        []struct {
 					Name     string `yaml:"name"`
 					HostPath struct {
 						Type string `yaml:"type"`
@@ -146,24 +202,40 @@ type daemonSetContainersEnv struct {
 	} `yaml:"spec"`
 }
 
+type daemonSetContainer struct {
+	Name string `yaml:"name"`
+	Env  []struct {
+		Name      string `yaml:"name"`
+		Value     string `yaml:"value"`
+		ValueFrom any    `yaml:"valueFrom"`
+	} `yaml:"env"`
+}
+
+func (ds daemonSetContainersEnv) allContainers() []daemonSetContainer {
+	return slices.Concat(ds.Spec.Template.Spec.InitContainers, ds.Spec.Template.Spec.Containers)
+}
+
 func (ds daemonSetContainersEnv) RequireContainerHasEnvVariable(t *testing.T, containerName string, varName string, varValue string) {
-	for _, container := range ds.Spec.Template.Spec.Containers {
+	containerFound := false
+	for _, container := range ds.allContainers() {
 		if container.Name != containerName {
 			continue
 		}
+		containerFound = true
 		found := false
 		for _, envSpec := range container.Env {
 			if envSpec.Name == varName {
 				found = true
-				require.Equal(t, envSpec.Value, varValue)
+				require.Equal(t, varValue, envSpec.Value)
 			}
 		}
 		require.Truef(t, found, "Variable %s not found", varName)
 	}
+	require.Truef(t, containerFound, "Container %s not found", containerName)
 }
 
 func (ds daemonSetContainersEnv) RequireContainerHasNoEnvVariable(t *testing.T, containerName string, varName string) {
-	for _, container := range ds.Spec.Template.Spec.Containers {
+	for _, container := range ds.allContainers() {
 		if container.Name != containerName {
 			continue
 		}

@@ -4,9 +4,9 @@ ARG GOLANG_IMAGE
 FROM $ALPINE_IMAGE
 
 ARG TARGETARCH
-ARG CRI_DOCKERD_VERSION=0.4.4 # renovate: datasource=github-releases depName=Mirantis/cri-dockerd
+ARG CRI_DOCKERD_VERSION=0.4.11 # renovate: datasource=github-releases depName=Mirantis/cri-dockerd
 ARG ETCD_VERSION
-ARG TROUBLESHOOT_VERSION=0.134.1 # renovate: datasource=github-releases depName=replicatedhq/troubleshoot
+ARG TROUBLESHOOT_VERSION=0.134.5 # renovate: datasource=github-releases depName=replicatedhq/troubleshoot
 ARG HELM_VERSION
 
 # Apply our changes to the image
@@ -21,7 +21,8 @@ RUN apk add --no-cache \
   haproxy \
   nginx \
   inotify-tools \
-  ipvsadm
+  ipvsadm \
+  frr
 
 # enable syslog and sshd
 RUN rc-update add syslog boot

@@ -8,9 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/k0sproject/k0s/internal/k0scontext"
 	"github.com/k0sproject/k0s/pkg/config"
 	"github.com/k0sproject/k0s/pkg/etcd"
-	"github.com/k0sproject/k0s/pkg/k0scontext"
 
 	"github.com/spf13/cobra"
 )
@@ -39,7 +39,7 @@ func etcdListCmd() *cobra.Command {
 			ctx := cmd.Context()
 			etcdClient := k0scontext.Value[etcdMemberListClient](ctx)
 			if etcdClient == nil {
-				etcdClient, err = etcd.NewClient(opts.K0sVars.CertRootDir, opts.K0sVars.EtcdCertDir, nodeConfig.Spec.Storage.Etcd)
+				etcdClient, err = etcd.NewClient(opts.K0sVars.CertRootDir, opts.K0sVars.EtcdCertDir, opts.K0sVars.EtcdSocketPath, nodeConfig.Spec.Storage.Etcd)
 				if err != nil {
 					return fmt.Errorf("can't list etcd cluster members: %w", err)
 				}

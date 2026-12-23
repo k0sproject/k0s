@@ -11,6 +11,8 @@ env:
   MAKEFLAGS: -j
   CURL_OPTS: --proto =https --tlsv1.2 --retry 5 --retry-all-errors --silent --show-error --location --fail
 
+permissions: {}
+
 jobs:
   build:
     name: Deploy docs
@@ -21,7 +23,7 @@ jobs:
 
     steps:
       - name: Checkout k0s
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -49,7 +51,7 @@ jobs:
           EOF
 
       - name: Set up Python ${{ env.PYTHON_VERSION }}
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -121,7 +123,8 @@ jobs:
           cp .github/workflows/channel.yaml.tpl /tmp/tpl
           git checkout gh-pages
           echo "${STABLE}" >stable.txt
-          git add stable.txt && git update-index --refresh
+          cat /tmp/tpl | sed "s/{{ .Version }}/${STABLE}/g" >stable_release
+          git add stable.txt stable_release && git update-index --refresh
           git diff-index --quiet HEAD -- || git commit -m "Set stable to ${STABLE}"
           echo "${LATEST}" >latest.txt
           cat /tmp/tpl | sed "s/{{ .Version }}/${LATEST}/g" >edge_release

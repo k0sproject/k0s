@@ -9,7 +9,7 @@ import (
 	"net"
 	"slices"
 
-	"github.com/k0sproject/k0s/pkg/featuregate"
+	"github.com/k0sproject/k0s/internal/featuregate"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	utilnet "k8s.io/utils/net"
 
@@ -103,7 +103,7 @@ func (n *Network) Validate() []error {
 		validCIDRs = false
 	}
 
-	serviceNetIP, serviceNet, err := net.ParseCIDR(n.ServiceCIDR)
+	serviceNetIP, _, err := net.ParseCIDR(n.ServiceCIDR)
 	if err != nil {
 		errors = append(errors, field.Invalid(field.NewPath("serviceCIDR"), n.ServiceCIDR, "invalid CIDR address"))
 		validCIDRs = false
@@ -114,15 +114,6 @@ func (n *Network) Validate() []error {
 		// if they have a valid IP to begin with because otherwise the error can be confusing
 		if (podNetIP.To4() != nil) != (serviceNetIP.To4() != nil) {
 			errors = append(errors, field.Invalid(field.NewPath("podCIDR"), n.PodCIDR, "podCIDR and serviceCIDR must be both IPv4 or IPv6"))
-		}
-
-		// Validate IPv6 ServiceCIDR prefix length per Kubernetes requirements (<= /108).
-		// https://github.com/kubernetes/kubernetes/blob/v1.37.0/cmd/kube-apiserver/app/options/validation.go#L52-L58
-		if serviceNetIP.To4() == nil {
-			ones, bits := serviceNet.Mask.Size()
-			if bits == 128 && ones > 108 {
-				errors = append(errors, field.Invalid(field.NewPath("serviceCIDR"), n.ServiceCIDR, "IPv6 service CIDR prefix must be <= 108"))
-			}
 		}
 
 		// Single stack IPv6 is an alpha feature, so we need to check if the feature gate is enabled, but only report it if both
@@ -137,28 +128,17 @@ func (n *Network) Validate() []error {
 	}
 
 	if n.DualStack.Enabled {
-		if n.Provider == "calico" && n.Calico.Mode != CalicoModeBIRD {
-			errors = append(errors, field.Forbidden(field.NewPath("calico", "mode"), fmt.Sprintf("dual-stack for calico is only supported for mode `%s`", CalicoModeBIRD)))
-		}
 		ipv6PodIP, _, err := net.ParseCIDR(n.DualStack.IPv6PodCIDR)
 		if err != nil {
 			errors = append(errors, field.Invalid(field.NewPath("dualStack", "IPv6podCIDR"), n.DualStack.IPv6PodCIDR, "invalid CIDR address"))
 		} else if ipv6PodIP.To4() != nil {
 			errors = append(errors, field.Invalid(field.NewPath("dualStack", "IPv6podCIDR"), n.DualStack.IPv6PodCIDR, "must be an IPv6 CIDR, not IPv4"))
 		}
-		ipv6SvcIP, ipv6SvcNet, err := net.ParseCIDR(n.DualStack.IPv6ServiceCIDR)
+		ipv6SvcIP, _, err := net.ParseCIDR(n.DualStack.IPv6ServiceCIDR)
 		if err != nil {
 			errors = append(errors, field.Invalid(field.NewPath("dualStack", "IPv6serviceCIDR"), n.DualStack.IPv6ServiceCIDR, "invalid CIDR address"))
 		} else if ipv6SvcIP.To4() != nil {
 			errors = append(errors, field.Invalid(field.NewPath("dualStack", "IPv6serviceCIDR"), n.DualStack.IPv6ServiceCIDR, "must be an IPv6 CIDR, not IPv4"))
-		} else {
-			ones, bits := ipv6SvcNet.Mask.Size()
-
-			// https://github.com/kubernetes/kubernetes/blob/v1.37.0/cmd/kube-apiserver/app/options/validation.go#L39
-			maxCIDRBits := 20
-			if bits-ones > maxCIDRBits {
-				errors = append(errors, field.Invalid(field.NewPath("dualStack", "IPv6serviceCIDR"), n.DualStack.IPv6ServiceCIDR, "IPv6 service CIDR prefix must be <= 108"))
-			}
 		}
 		if podNetIP.To4() == nil {
 
@@ -181,6 +161,9 @@ func (n *Network) Validate() []error {
 	errors = append(errors, n.Calico.Validate(field.NewPath("calico"))...)
 	errors = append(errors, n.CoreDNS.Validate(field.NewPath("coreDNS"))...)
 	for _, err := range n.NodeLocalLoadBalancing.Validate(field.NewPath("nodeLocalLoadBalancing")) {
+		errors = append(errors, err)
+	}
+	for _, err := range n.ControlPlaneLoadBalancing.Validate(field.NewPath("controlPlaneLoadBalancing")) {
 		errors = append(errors, err)
 	}
 
@@ -308,9 +291,9 @@ func (n *Network) BuildPodCIDR(primaryAddressFamily PrimaryAddressFamilyType) st
 	}
 }
 
-// IsSingleStackIPv6 returns true if the ServiceCIDR is IPv6.
-// This function relies on being called after Validate() and it
-// assumes that n.PodCIDR has a legal value.
+// Returns true if it's a single-stack cluster and the PodCIDR is not IPv4.
+//
+// Deprecated: New code should rely on the primary address family.
 func (n *Network) IsSingleStackIPv6() bool {
 	if n.DualStack.Enabled {
 		return false

@@ -175,8 +175,7 @@ type ExternalCluster struct {
 func DefaultEtcdConfig() *EtcdConfig {
 	addr, err := iface.FirstPublicAddress()
 	if err != nil {
-		logrus.Warnf("failed to resolve etcd peering address automatically, using loopback")
-		addr = "127.0.0.1"
+		logrus.WithError(err).Warn("Failed to determine the etcd peer address automatically")
 	}
 	return &EtcdConfig{
 		ExternalCluster: nil,
@@ -250,6 +249,9 @@ func (k *KineConfig) IsJoinable() bool {
 
 // GetEndpointsAsString returns comma-separated list of external cluster endpoints if exist
 // or internal etcd address which is https://127.0.0.1:2379
+//
+// Deprecated: k0s's internal etcd listens on a unix socket. This method is
+// retained for compatibility and isn't used by k0s itself.
 func (e *EtcdConfig) GetEndpointsAsString() string {
 	if e != nil && e.IsExternalClusterUsed() {
 		return strings.Join(e.ExternalCluster.Endpoints, ",")
@@ -259,6 +261,9 @@ func (e *EtcdConfig) GetEndpointsAsString() string {
 
 // GetEndpointsAsString returns external cluster endpoints if exist
 // or internal etcd address which is https://127.0.0.1:2379
+//
+// Deprecated: k0s's internal etcd listens on a unix socket. This method is
+// retained for compatibility and isn't used by k0s itself.
 func (e *EtcdConfig) GetEndpoints() []string {
 	if e != nil && e.IsExternalClusterUsed() {
 		return e.ExternalCluster.Endpoints

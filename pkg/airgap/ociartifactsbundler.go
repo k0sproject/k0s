@@ -23,8 +23,8 @@ import (
 
 	"github.com/containerd/containerd/v2/core/images"
 	"github.com/containerd/platforms"
+	"github.com/k0sproject/k0s/internal/k0scontext"
 	"github.com/k0sproject/k0s/internal/pkg/stringslice"
-	"github.com/k0sproject/k0s/pkg/k0scontext"
 
 	"github.com/distribution/reference"
 	"github.com/dustin/go-humanize"
@@ -309,7 +309,7 @@ func findSuccessors(platformMatcher platforms.MatchComparer) func(context.Contex
 
 		// Include descriptors that are referencing a previously selected digest.
 		// Mostly to include Attestation Manifests.
-		// https://github.com/moby/buildkit/blob/v0.33.0/docs/attestations/attestation-storage.md#attestation-manifest-descriptor
+		// https://github.com/moby/buildkit/blob/v0.35.2/docs/attestations/attestation-storage.md#attestation-manifest-descriptor
 		for _, desc := range discardedDescs {
 			refDigestAnnotation, ok := desc.Annotations["vnd.docker.reference.digest"]
 			if !ok {

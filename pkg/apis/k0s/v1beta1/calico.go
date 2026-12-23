@@ -30,7 +30,8 @@ type Calico struct {
 
 	// MTU for overlay network (default: 1450)
 	// +kubebuilder:default=1450
-	MTU int `json:"mtu,omitempty"`
+	// +optional
+	MTU int `json:"mtu"`
 
 	// +kubebuilder:default=vxlan
 	Mode CalicoMode `json:"mode,omitempty"`
@@ -103,7 +104,7 @@ func (c *Calico) Validate(path *field.Path) (errs []error) {
 		errs = append(errs, field.NotSupported(path.Child("mode"), c.Mode, allowed))
 	}
 
-	errs = append(errs, c.Patches.validate(path.Child("patches"))...)
+	errs = append(errs, toErrors(c.Patches.validate(path.Child("patches")))...)
 
 	return
 }

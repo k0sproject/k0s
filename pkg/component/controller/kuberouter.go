@@ -17,6 +17,7 @@ import (
 	"github.com/k0sproject/k0s/internal/pkg/templatewriter"
 	"github.com/k0sproject/k0s/pkg/apis/k0s/v1beta1"
 	"github.com/k0sproject/k0s/pkg/component/manager"
+	"github.com/k0sproject/k0s/pkg/component/worker/nllb"
 	"github.com/k0sproject/k0s/pkg/config"
 	"github.com/k0sproject/k0s/pkg/constant"
 
@@ -28,8 +29,10 @@ type KubeRouter struct {
 	log logrus.FieldLogger
 
 	k0sVars              *config.CfgVars
+	apiServerAddress     string
 	primaryAddressFamily v1beta1.PrimaryAddressFamilyType
 	serviceCIDRs         string
+	singleStackIPv6      bool
 
 	previousConfig  kubeRouterConfig
 	previousPatches v1beta1.Patches
@@ -53,19 +56,21 @@ type kubeRouterConfig struct {
 }
 
 // NewKubeRouter creates new KubeRouter reconciler component
-func NewKubeRouter(k0sVars *config.CfgVars, primaryAddressFamily v1beta1.PrimaryAddressFamilyType, serviceCIDRs string) *KubeRouter {
+func NewKubeRouter(k0sVars *config.CfgVars, apiServerAddress string, primaryAddressFamily v1beta1.PrimaryAddressFamilyType, serviceCIDRs string, singleStackIPv6 bool) *KubeRouter {
 	return &KubeRouter{
 		log: logrus.WithFields(logrus.Fields{"component": "kube-router"}),
 
 		k0sVars:              k0sVars,
+		apiServerAddress:     apiServerAddress,
 		primaryAddressFamily: primaryAddressFamily,
 		serviceCIDRs:         serviceCIDRs,
+		singleStackIPv6:      singleStackIPv6,
 	}
 }
 
 // Init implements [manager.Component].
 func (k *KubeRouter) Init(context.Context) error {
-	return dir.Init(filepath.Join(k.k0sVars.ManifestsDir, "kuberouter"), constant.ManifestsDirMode)
+	return nil
 }
 
 // Stop no-op as nothing running
@@ -93,6 +98,25 @@ func getHairpinConfig(krc *v1beta1.KubeRouter) (cniHairpin bool, globalHairpin b
 	return
 }
 
+func (k *KubeRouter) apiServerAddressFor(clusterConfig *v1beta1.ClusterConfig) string {
+	address := k.apiServerAddress
+	if nllbURL, err := nllb.APIServerURL(clusterConfig.Spec.Network.NodeLocalLoadBalancing); err != nil {
+		k.log.WithError(err).Warn("Using cluster-wide API server address: ", address)
+	} else if nllbURL != nil {
+		// FIXME: Transitions from non-node-local load balanced to node-local
+		// load balanced setups will be problematic: The controller will update
+		// the DaemonSet with localhost, but the worker nodes won't reconcile
+		// their state (yet) and need to be restarted manually in order to start
+		// their load balancer. Transitions in the other direction suffer from
+		// the same limitation, but that will be less grave, as the node-local
+		// load balancers will remain operational until the next node restart
+		// and the proxy will stay connected.
+		address = nllbURL.String()
+		k.log.Debug("Using node-local load balanced API server URL: ", address)
+	}
+	return address
+}
+
 // Reconcile detects changes in configuration and applies them to the component
 func (k *KubeRouter) Reconcile(_ context.Context, clusterConfig *v1beta1.ClusterConfig) error {
 	logrus.Debug("reconcile method called for: KubeRouter")
@@ -106,8 +130,15 @@ func (k *KubeRouter) Reconcile(_ context.Context, clusterConfig *v1beta1.Cluster
 	}
 
 	cniHairpin, globalHairpin := getHairpinConfig(clusterConfig.Spec.Network.KubeRouter)
+	var enableIPv4, enableIPv6 bool
+	if clusterConfig.Spec.Network.DualStack.Enabled {
+		enableIPv4, enableIPv6 = true, true
+	} else if k.singleStackIPv6 {
+		enableIPv6 = true
+	} else {
+		enableIPv4 = true
+	}
 
-	isSingleStackIPv6 := clusterConfig.Spec.Network.IsSingleStackIPv6()
 	args := stringmap.StringMap{
 		// k0s set default args
 		"run-router":           "true",
@@ -115,12 +146,15 @@ func (k *KubeRouter) Reconcile(_ context.Context, clusterConfig *v1beta1.Cluster
 		"run-service-proxy":    "false",
 		"bgp-graceful-restart": "true",
 		// Args from config values
-		"enable-ipv4":              strconv.FormatBool(!isSingleStackIPv6),
-		"enable-ipv6":              strconv.FormatBool(clusterConfig.Spec.Network.DualStack.Enabled || isSingleStackIPv6),
+		"enable-ipv4":              strconv.FormatBool(enableIPv4),
+		"enable-ipv6":              strconv.FormatBool(enableIPv6),
 		"auto-mtu":                 strconv.FormatBool(clusterConfig.Spec.Network.KubeRouter.IsAutoMTU()),
 		"metrics-port":             strconv.Itoa(clusterConfig.Spec.Network.KubeRouter.MetricsPort),
 		"hairpin-mode":             strconv.FormatBool(globalHairpin),
 		"service-cluster-ip-range": k.serviceCIDRs,
+		// Dial the API directly. kube-router must not depend on in-cluster
+		// networking already being functional.
+		"master": k.apiServerAddressFor(clusterConfig),
 	}
 
 	// IPv6 requires a router ID, instead of generating one ourselves, rely on kube-router logic
@@ -169,6 +203,10 @@ func (k *KubeRouter) Reconcile(_ context.Context, clusterConfig *v1beta1.Cluster
 	err := tw.WriteToBuffer(output)
 	if err != nil {
 		return fmt.Errorf("error writing kube-router manifests, will NOT retry: %w", err)
+	}
+
+	if err := dir.Init(filepath.Join(k.k0sVars.ManifestsDir, "kuberouter"), constant.ManifestsDirMode); err != nil {
+		return err
 	}
 
 	if err := file.AtomicWithTarget(filepath.Join(k.k0sVars.ManifestsDir, "kuberouter", "kube-router.yaml")).
@@ -382,7 +420,6 @@ rules:
       - pods
       - services
       - nodes
-      - endpoints
     verbs:
       - list
       - get
@@ -394,14 +431,6 @@ rules:
     verbs:
       - list
       - get
-      - watch
-  - apiGroups:
-    - extensions
-    resources:
-      - networkpolicies
-    verbs:
-      - get
-      - list
       - watch
   - apiGroups:
       - "coordination.k8s.io"
