@@ -8,22 +8,10 @@ rules:
   - apiGroups: [""]
     resources: [nodes]
     verbs: [list, watch]
-  # Drain polls the pods it evicted until they're gone. The node authorizer
-  # only allows nodes to get the pods that are bound to them. As soon as a pod
-  # is gone, it would turn the expected "not found" into a "forbidden".
-  # TODO: Remove in v1.37+
-  - apiGroups: [""]
-    resources: [pods]
-    verbs: [get]
   # Required to fetch the cluster UID from kube-system.
   - apiGroups: [""]
     resources: [namespaces]
     resourceNames: [kube-system]
-    verbs: [get]
-  # Required by the drain helper to skip DaemonSet-managed pods.
-  # TODO: Remove in v1.37+
-  - apiGroups: [apps]
-    resources: [daemonsets]
     verbs: [get]
   # Autopilot signalling uses the plan resources for communication.
   - apiGroups: [autopilot.k0sproject.io]
