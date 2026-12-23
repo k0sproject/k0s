@@ -4,10 +4,6 @@ kind: ClusterRole
 metadata:
   name: system:nodes:autopilot
 rules:
-  # Older workers may still list and watch all Nodes instead of just their own.
-  - apiGroups: [""]
-    resources: [nodes]
-    verbs: [list, watch]
   # Drain polls the pods it evicted until they're gone. The node authorizer
   # only allows nodes to get the pods that are bound to them. As soon as a pod
   # is gone, it would turn the expected "not found" into a "forbidden".
