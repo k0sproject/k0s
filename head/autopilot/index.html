@@ -2138,6 +2138,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#running-another-update" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Running another update
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#updateconfig" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3653,6 +3664,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#running-another-update" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Running another update
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#updateconfig" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3963,14 +3985,19 @@ additional changes to the plan (other than status) will be recognized.<ul>
 </li>
 </ul>
 <h3 id="spec-fields">Spec Fields<a class="headerlink" href="#spec-fields" title="Permanent link">#</a></h3>
-<h4 id="specid-string-optional"><code>spec.id &lt;string&gt; (optional)</code><a class="headerlink" href="#specid-string-optional" title="Permanent link">#</a></h4>
+<h4 id="specid-string-required"><code>spec.id &lt;string&gt; (required)</code><a class="headerlink" href="#specid-string-required" title="Permanent link">#</a></h4>
 <ul>
-<li>An identifier that can be provided by the creator for informational and tracking purposes.</li>
+<li>An identifier for the plan, chosen by its creator. <strong>Autopilot</strong> uses it to
+  tell which of the results that the nodes report belong to the plan.<ul>
+<li><strong>Note:</strong> Give every plan an identifier of its own, e.g. the time of its
+  creation. A plan that reuses the identifier of an earlier one may take the
+  results of that one for its own, and skip nodes.</li>
 </ul>
-<h4 id="spectimestamp-string-optional"><code>spec.timestamp &lt;string&gt; (optional)</code><a class="headerlink" href="#spectimestamp-string-optional" title="Permanent link">#</a></h4>
+</li>
+</ul>
+<h4 id="spectimestamp-string-required"><code>spec.timestamp &lt;string&gt; (required)</code><a class="headerlink" href="#spectimestamp-string-required" title="Permanent link">#</a></h4>
 <ul>
-<li>A timestamp value that can be provided by the creator for informational purposes. <strong>Autopilot</strong>
-does nothing with this information.</li>
+<li>A timestamp value provided by the creator for informational purposes.</li>
 </ul>
 <h4 id="speccommands-required"><code>spec.commands[] (required)</code><a class="headerlink" href="#speccommands-required" title="Permanent link">#</a></h4>
 <ul>
@@ -4136,8 +4163,8 @@ for the update of this target set.<ul>
 </li>
 </ul>
 <h3 id="plan-status">Plan Status<a class="headerlink" href="#plan-status" title="Permanent link">#</a></h3>
-<p>The <code>Plan</code> status at <code>.status.status</code> represents the overall status of the <strong>autopilot</strong>
-update operation. There are a number of statuses available:</p>
+<p>The <code>Plan</code> status at <code>.status.state</code> represents the overall status of the
+<strong>autopilot</strong> update operation. There are a number of statuses available:</p>
 <table>
 <thead>
 <tr>
@@ -4168,6 +4195,16 @@ update operation. There are a number of statuses available:</p>
 <td>Yes</td>
 </tr>
 <tr>
+<td><code>ApplyFailed</code></td>
+<td>A node has reported that it failed to apply the update.</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><code>Warning</code></td>
+<td>The checks before the update advise against it, e.g. because the cluster uses APIs that the new version removes.</td>
+<td>Yes</td>
+</tr>
+<tr>
 <td><code>Restricted</code></td>
 <td>The <code>Plan</code> included node types (controller or worker) that violates the <code>--exclude-from-plans</code> restrictions.</td>
 <td>Yes</td>
@@ -4193,6 +4230,14 @@ update operation. There are a number of statuses available:</p>
 <td>Update signaling has been successfully applied to this node.</td>
 </tr>
 <tr>
+<td><code>SignalCompleted</code></td>
+<td>The node has completed the update.</td>
+</tr>
+<tr>
+<td><code>SignalApplyFailed</code></td>
+<td>The node has reported that it failed to apply the update.</td>
+</tr>
+<tr>
 <td><code>SignalMissingPlatform</code></td>
 <td>This node is a platform that an update has not been provided for.</td>
 </tr>
@@ -4202,6 +4247,28 @@ update operation. There are a number of statuses available:</p>
 </tr>
 </tbody>
 </table>
+<h2 id="running-another-update">Running another update<a class="headerlink" href="#running-another-update" title="Permanent link">#</a></h2>
+<p>There can only be one <code>Plan</code>, and <strong>autopilot</strong> only picks it up when it gets
+created. Applying changes to an existing <code>Plan</code> doesn't start another update, no
+matter if that <code>Plan</code> has completed or failed. To run another update:</p>
+<ol>
+<li>Wait until the <code>Plan</code> has ended, i.e. until it has one of the statuses that
+   end a <code>Plan</code> according to the <a href="#plan-status">table above</a>. If it has failed,
+   also wait for the nodes that are still in the middle of their update to
+   finish.</li>
+<li>
+<p>Delete the <code>Plan</code>:</p>
+<div class="highlight"><pre><span></span><code>kubectl<span class="w"> </span>delete<span class="w"> </span>plan<span class="w"> </span>autopilot
+</code></pre></div>
+</li>
+<li>
+<p>Create the new <code>Plan</code>. Give it a <code>spec.id</code> that differs from the one of the
+   previous <code>Plan</code>.</p>
+</li>
+</ol>
+<p>If the <code>Plan</code> has failed, find out why before running it again. The <code>Plan</code> tells
+which nodes failed, see <a href="#node-status">Node Status</a>. The k0s logs of those nodes
+tell more.</p>
 <h2 id="updateconfig">UpdateConfig<a class="headerlink" href="#updateconfig" title="Permanent link">#</a></h2>
 <h3 id="updateconfig-core-fields">UpdateConfig Core Fields<a class="headerlink" href="#updateconfig-core-fields" title="Permanent link">#</a></h3>
 <h4 id="apiversion-string-required-field"><code>apiVersion &lt;string&gt; (required field)</code><a class="headerlink" href="#apiversion-string-required-field" title="Permanent link">#</a></h4>
