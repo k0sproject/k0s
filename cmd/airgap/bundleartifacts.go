@@ -14,7 +14,7 @@ import (
 	"github.com/k0sproject/k0s/internal/pkg/file"
 	"github.com/k0sproject/k0s/pkg/airgap"
 
-	"k8s.io/kubectl/pkg/util/term"
+	"k8s.io/cli-runtime/pkg/printers"
 
 	"github.com/containerd/platforms"
 	"github.com/distribution/reference"
@@ -59,7 +59,7 @@ instead of in an arbitrary order based on when they finish downloading.
 			var out io.Writer
 			if outPath == "" {
 				out = cmd.OutOrStdout()
-				if term.IsTerminal(out) {
+				if printers.IsTerminal(out) {
 					return errors.New("cowardly refusing to write binary data to a terminal")
 				}
 			} else {
