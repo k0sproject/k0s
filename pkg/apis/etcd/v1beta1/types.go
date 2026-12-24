@@ -17,6 +17,7 @@ import (
 // +kubebuilder:printcolumn:name="Peer Address",type=string,JSONPath=`.status.peerAddress`
 // +kubebuilder:printcolumn:name="Member ID",type=string,JSONPath=`.status.memberID`
 // +kubebuilder:printcolumn:name="Joined",type=string,JSONPath=`.status.conditions[?(@.type=="Joined")].status`
+// +kubebuilder:printcolumn:name="Leader",type=string,JSONPath=`.statis.isLeader`
 // +kubebuilder:printcolumn:name="Reconcile Status",type=string,JSONPath=`.status.reconcileStatus`
 // +genclient
 // +genclient:onlyVerbs=create,delete,list,get,watch,update,updateStatus,patch
@@ -59,6 +60,8 @@ type Status struct {
 	// The hex form ID is stored as string
 	// +kubebuilder:validation:Pattern="^[a-fA-F0-9]+$"
 	MemberID string `json:"memberID"`
+	// IsLeader stores whether etcd member is the etcd leader in the cluster.
+	IsLeader bool `json:"isLeader"`
 	// ReconcileStatus is the last status of the reconcile process
 	ReconcileStatus string `json:"reconcileStatus,omitempty"`
 	Message         string `json:"message,omitempty"`
