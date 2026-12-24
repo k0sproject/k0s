@@ -57,6 +57,17 @@ jobs:
           git config merge.mergiraf.name mergiraf
           git config merge.mergiraf.driver '${{ github.workspace }}/.git/mergiraf/mergiraf merge --git %O %A %B -s %S -x %X -y %Y -p %P -l %L'
 
+      # When backporting a backport, drop the existing "[Backport release-x.y]"
+      # prefixes, so that they don't pile up in the title.
+      - name: Determine original PR title
+        id: original-pr
+        env:
+          GH_TOKEN: ${{ secrets.GH_BACKPORT_TOKEN }}
+          PR_NUMBER: ${{ inputs.pull_number || github.event.pull_request.number }}
+        run: |
+          title="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.title | sub("^(\\[Backport [^\\]]+\\]\\s*)+"; "")')"
+          printf 'title=%s\n' "$title" >>"$GITHUB_OUTPUT"
+
       - name: Create backport PRs
         uses: korthout/backport-action@9dce6d167545b056008566103faa694b173d3b3f # v5.1.0
         with:
@@ -80,6 +91,11 @@ jobs:
           # i.e. label backport/release-1.23 will create backport PR for branch release-1.23
           label_pattern: ^backport\/([^ ]+)$
 
+          # Copy all labels, except for those matching label_pattern, which are
+          # always excluded by the action.
+          copy_labels_pattern: .
+
+          pull_title: "[Backport ${target_branch}] ${{ steps.original-pr.outputs.title }}"
           pull_description: |-
             ${{ inputs.target_branches != '' && format('Automated backport to `${target_branch}`, manually triggered by @{0} for #${pull_number}.', github.actor) || 'Automated backport to `${target_branch}`, triggered by a label in #${pull_number}.' }}
             See ${issue_refs}.
