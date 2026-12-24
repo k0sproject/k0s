@@ -21,6 +21,13 @@ default expiration period of 10 years. They are distributed once to all k0s
 controllers as part of k0s's [join process]. Replacing them is a manual process,
 as k0s currently lacks automation for CA renewal.
 
+A controller refuses to start once one of these CAs has expired, and the error
+names the expired certificate file. The same goes for certificates that k0s
+didn't issue itself, such as user-provided ones, since k0s won't re-issue them.
+Certificates issued by a k0s CA are re-issued on restart. The front-proxy CA is
+the exception: if it or its client certificate has expired, k0s only logs a
+warning, and aggregated APIs won't be available until it's replaced.
+
 [service account tokens]: https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/
 [join process]: ../k0s-multi-node.md#5-add-controllers-to-the-cluster
 

@@ -9,6 +9,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -47,6 +48,10 @@ type Certificate struct {
 	Cert string
 }
 
+// ErrExpired is wrapped by the errors returned for an existing CA or
+// certificate that has expired and that k0s won't re-issue.
+var ErrExpired = errors.New("expired")
+
 // Manager is the certificate manager
 type Manager struct {
 	K0sVars *config.CfgVars
@@ -58,7 +63,12 @@ func (m *Manager) EnsureCA(name, cn string, expiry time.Duration) error {
 	certFile := filepath.Join(m.K0sVars.CertRootDir, name+".crt")
 
 	if file.Exists(keyFile) && file.Exists(certFile) {
-		return nil
+		// k0s won't re-issue an existing CA, so refuse to go on if it's expired.
+		cert, err := certinfo.ParseCertificateFile(certFile)
+		if err != nil {
+			return fmt.Errorf("failed to parse CA certificate %s: %w", certFile, err)
+		}
+		return checkNotExpired(certFile, cert.NotAfter, time.Now())
 	}
 
 	req := new(csr.CertificateRequest)
@@ -192,6 +202,15 @@ func (m *Manager) EnsureCertificate(certReq Request, ownerID int, expiry time.Du
 
 }
 
+// checkNotExpired returns an error wrapping ErrExpired if a certificate that
+// is valid until notAfter has expired at the given point in time.
+func checkNotExpired(certFile string, notAfter, now time.Time) error {
+	if now.After(notAfter) {
+		return fmt.Errorf("certificate %s %w at %s", certFile, ErrExpired, notAfter.UTC().Format(time.RFC3339))
+	}
+	return nil
+}
+
 // if regenerateCert does not need to do any changes, it will return false
 // if a change in SAN hosts is detected, if will return true, to re-generate certs
 func (m *Manager) regenerateCert(keyFile string, certFile string) (bool, error) {
@@ -210,6 +229,12 @@ func (m *Manager) regenerateCert(keyFile string, certFile string) (bool, error) 
 
 	if managed, err := m.isManagedByK0s(cert); err != nil || managed {
 		return managed, err
+	}
+
+	// Not managed by k0s, so it won't be re-issued. Refuse to go on if it's
+	// expired.
+	if err := checkNotExpired(certFile, cert.NotAfter, time.Now()); err != nil {
+		return false, err
 	}
 
 	logrus.Debugf("cert regeneration not needed for %s, not managed by k0s: %s", certFile, cert.Issuer.CommonName)
