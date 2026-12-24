@@ -19,6 +19,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/iotest"
 
@@ -259,7 +260,95 @@ func TestBundleArtifactsCmd_TagHandling(t *testing.T) {
 	})
 }
 
+func TestBundleArtifactsCmd_RetriesFailedRequests(t *testing.T) {
+	t.Run("after an error response", func(t *testing.T) {
+		warning := testBundleArtifactsCmdRetry(t, func(w http.ResponseWriter) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		})
+		if warning != nil {
+			assert.Equal(t, http.StatusServiceUnavailable, warning.Data["status"])
+		}
+	})
+
+	t.Run("after a broken connection", func(t *testing.T) {
+		warning := testBundleArtifactsCmdRetry(t, func(w http.ResponseWriter) {
+			// Hang up in the middle of the response headers.
+			conn, _, err := http.NewResponseController(w).Hijack()
+			if assert.NoError(t, err) {
+				_, err := io.WriteString(conn, "HTTP/1.1 200 OK\r\n")
+				assert.NoError(t, err)
+				assert.NoError(t, conn.Close())
+			}
+		})
+		if warning != nil {
+			err, _ := warning.Data[logrus.ErrorKey].(error)
+			assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		}
+	})
+}
+
+// Bundles an artifact from a registry whose very first request gets failed,
+// and returns the warning that is expected to be logged about it.
+func testBundleArtifactsCmdRetry(t *testing.T, fail func(http.ResponseWriter)) *logrus.Entry {
+	var failed atomic.Bool
+	registry := fakeRegistry{
+		plainHTTP: true,
+		middleware: func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if failed.CompareAndSwap(false, true) {
+					fail(w)
+					return
+				}
+				next.ServeHTTP(w, r)
+			})
+		},
+	}.start(t)
+
+	log, logs := test.NewNullLogger()
+	underTest := newAirgapBundleArtifactsCmd(log, nil)
+	underTest.SetArgs([]string{
+		"--insecure-registries", "plain-http",
+		"--platform", "linux/amd64",
+		registry + "/hello:1980",
+	})
+	underTest.SetIn(iotest.ErrReader(errors.New("unexpected read from standard input")))
+	underTest.SetOut(io.Discard)
+	underTest.SetErr(internalio.WriterFunc(func(d []byte) (int, error) {
+		assert.Fail(t, "Expected no writes to standard error", "Written: %s", d)
+		return 0, assert.AnError
+	}))
+
+	require.NoError(t, underTest.Execute())
+	assert.True(t, failed.Load(), "Expected the registry to have failed a request")
+
+	var warnings []*logrus.Entry
+	for _, entry := range logs.AllEntries() {
+		if entry.Level < logrus.InfoLevel {
+			warnings = append(warnings, entry)
+		}
+	}
+	if !assert.Len(t, warnings, 1, "Expected a single warning about the failed request") {
+		return nil
+	}
+
+	assert.Contains(t, warnings[0].Message, "Request failed, retrying in ")
+	assert.Equal(t, registry+"/hello:1980", fmt.Sprint(warnings[0].Data["name"]))
+	assert.Equal(t, registry, warnings[0].Data["host"])
+	return warnings[0]
+}
+
 func startFakeRegistry(t *testing.T, plainHTTP bool) string {
+	return fakeRegistry{plainHTTP: plainHTTP}.start(t)
+}
+
+type fakeRegistry struct {
+	plainHTTP bool
+
+	// Wraps the registry's HTTP handler if set.
+	middleware func(http.Handler) http.Handler
+}
+
+func (f fakeRegistry) start(t *testing.T) string {
 	manifests := make(map[string]digest.Digest)
 	var contentTypes map[digest.Digest]string
 	if data, err := os.ReadFile(filepath.Join("testdata", "oci-layout", imagespecv1.ImageIndexFile)); assert.NoError(t, err) {
@@ -316,13 +405,18 @@ func startFakeRegistry(t *testing.T, plainHTTP bool) string {
 		assert.NoError(t, err)
 	})
 
+	registry := http.Handler(mux)
+	if f.middleware != nil {
+		registry = f.middleware(registry)
+	}
+
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Log(r.Proto, r.Method, r.RequestURI)
-		mux.ServeHTTP(w, r)
+		registry.ServeHTTP(w, r)
 	})
 
 	var server *httptest.Server
-	if plainHTTP {
+	if f.plainHTTP {
 		server = httptest.NewServer(handler)
 	} else {
 		server = httptest.NewTLSServer(handler)

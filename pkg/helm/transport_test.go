@@ -16,6 +16,7 @@ import (
 	"testing"
 	"testing/iotest"
 
+	internalhttp "github.com/k0sproject/k0s/internal/http"
 	"github.com/k0sproject/k0s/internal/k0scontext"
 
 	corev1 "k8s.io/api/core/v1"
@@ -85,7 +86,7 @@ func TestTransportControl_InterruptsInflightDials(t *testing.T) {
 func TestTransportControl_RejectsCustomTransports(t *testing.T) {
 	underTest := transportControl{t.Context().Done(), assert.AnError}
 	cfg := &rest.Config{
-		Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+		Transport: internalhttp.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
 			panic("unreachable")
 		}),
 	}
@@ -319,7 +320,7 @@ func TestTransportControl_RoundTrip(t *testing.T) {
 
 	t.Run("NilBody", func(t *testing.T) {
 		var requestContext context.Context
-		resp, err := underTest.roundTrip(roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		resp, err := underTest.roundTrip(internalhttp.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
 			requestContext = req.Context()
 			return &http.Response{Body: nil}, nil
 		}), &http.Request{})
@@ -341,7 +342,7 @@ func TestTransportControl_RoundTrip(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 
 			var requestContext context.Context
-			resp, err := underTest.roundTrip(roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			resp, err := underTest.roundTrip(internalhttp.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
 				requestContext = req.Context()
 				return &http.Response{Body: tt.body}, nil
 			}), &http.Request{})
@@ -392,7 +393,7 @@ func TestTransportControl_RoundTrip(t *testing.T) {
 		interrupted := make(chan struct{})
 		underTest := transportControl{interrupted, assert.AnError}
 
-		resp, err := underTest.roundTrip(roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		resp, err := underTest.roundTrip(internalhttp.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
 			return &http.Response{Body: body}, nil
 		}), &http.Request{})
 		require.NoError(t, err)
