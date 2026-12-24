@@ -16,8 +16,8 @@ import (
 	"testing"
 
 	"github.com/k0sproject/k0s/internal/testutil"
+	"github.com/k0sproject/k0s/internal/token"
 	k0sv1beta1 "github.com/k0sproject/k0s/pkg/apis/k0s/v1beta1"
-	"github.com/k0sproject/k0s/pkg/token"
 
 	bootstraptokenv1 "k8s.io/kubernetes/cmd/kubeadm/app/apis/bootstraptoken/v1"
 
