@@ -66,7 +66,10 @@ spec:
         image: "{{ .CalicoCNIWindowsImage }}"
         imagePullPolicy: "{{ .PullPolicy }}"
         command:
-        - $env:CONTAINER_SANDBOX_MOUNT_POINT/opt/cni/bin/install.exe
+        - $env:CONTAINER_SANDBOX_MOUNT_POINT/opt/cni/bin/calico.exe
+        - component
+        - cni
+        - install
         env:
         - name: CNI_BIN_DIR
           value: /host/opt/cni/bin
@@ -165,19 +168,27 @@ spec:
           preStop:
             exec:
               command:
-              - $env:CONTAINER_SANDBOX_MOUNT_POINT/CalicoWindows/calico-node.exe
-              - -shutdown
+              - $env:CONTAINER_SANDBOX_MOUNT_POINT/CalicoWindows/calico.exe
+              - component
+              - node
+              - shutdown
         readinessProbe:
           exec:
             command:
-            - $env:CONTAINER_SANDBOX_MOUNT_POINT/CalicoWindows/calico-node.exe
-            - -felix-ready
+            - $env:CONTAINER_SANDBOX_MOUNT_POINT/CalicoWindows/calico.exe
+            - component
+            - node
+            - health
+            - --felix-ready
           timeoutSeconds: 10
         livenessProbe:
           exec:
             command:
-            - $env:CONTAINER_SANDBOX_MOUNT_POINT/CalicoWindows/calico-node.exe
-            - -felix-live
+            - $env:CONTAINER_SANDBOX_MOUNT_POINT/CalicoWindows/calico.exe
+            - component
+            - node
+            - health
+            - --felix-live
           failureThreshold: 6
           initialDelaySeconds: 10
           timeoutSeconds: 10

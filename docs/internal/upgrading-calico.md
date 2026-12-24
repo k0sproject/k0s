@@ -123,15 +123,23 @@ backend:
 
 ```yaml
 {{- if eq .Mode "bird" }}
-- -bird-live
+- --bird-live
 {{- end }}
 ```
 
 ```yaml
 {{- if eq .Mode "bird" }}
-- -bird-ready
+- --bird-ready
 {{- end }}
 ```
+
+### Remove the `cni-plugins` init container
+
+Upstream ships the CNI plugins (portmap, host-local, etc.) in a separate image
+and stages them in an `emptyDir` volume for the `install-cni` container. The
+`calico-cni` image used by k0s includes them already, so the `cni-plugins` init
+container, the `cni-plugins-stage` volume and its volume mount are to be left
+out.
 
 ### Remove eBPF support
 

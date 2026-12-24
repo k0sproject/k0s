@@ -1,5 +1,5 @@
 ---
-# Source: https://github.com/projectcalico/calico/blob/v3.32.4/charts/calico/templates/calico-node-rbac.yaml
+# Source: https://github.com/projectcalico/calico/blob/v3.33.1/charts/calico/templates/calico-node-rbac.yaml
 # Include a clusterrole for the calico-node DaemonSet,
 # and bind it to the calico-node serviceaccount.
 kind: ClusterRole
@@ -128,6 +128,12 @@ rules:
     verbs:
       - create
       - update
+  # Calico marks the IP pools it creates allocatable.
+  - apiGroups: ["projectcalico.org", "crd.projectcalico.org"]
+    resources:
+      - ippools/status
+    verbs:
+      - update
   # Calico must update some CRDs.
   - apiGroups: ["projectcalico.org", "crd.projectcalico.org"]
     resources:
@@ -151,6 +157,15 @@ rules:
     verbs:
       - create
       - update
+  # calico/node creates the default IPAMConfiguration at startup, even when
+  # Calico IPAM is not in use.
+  - apiGroups: ["projectcalico.org", "crd.projectcalico.org"]
+    resources:
+      - ipamconfigurations
+      - ipamconfigs
+    verbs:
+      - get
+      - create
   # These permissions are required for Calico CNI to perform IPAM allocations.
   - apiGroups: ["projectcalico.org", "crd.projectcalico.org"]
     resources:
@@ -163,15 +178,6 @@ rules:
       - create
       - update
       - delete
-  # The CNI plugin and calico/node need to be able to create a default
-  # IPAMConfiguration
-  - apiGroups: ["projectcalico.org", "crd.projectcalico.org"]
-    resources:
-      - ipamconfigurations
-      - ipamconfigs
-    verbs:
-      - get
-      - create
   # Block affinities must also be watchable by confd for route aggregation.
   - apiGroups: ["projectcalico.org", "crd.projectcalico.org"]
     resources:
