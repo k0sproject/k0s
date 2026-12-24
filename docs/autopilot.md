@@ -179,14 +179,17 @@ spec:
 
 ### Spec Fields
 
-#### `spec.id <string> (optional)`
+#### `spec.id <string> (required)`
 
-* An identifier that can be provided by the creator for informational and tracking purposes.
+* An identifier for the plan, chosen by its creator. **Autopilot** uses it to
+  tell which of the results that the nodes report belong to the plan.
+  * **Note:** Give every plan an identifier of its own, e.g. the time of its
+    creation. A plan that reuses the identifier of an earlier one may take the
+    results of that one for its own, and skip nodes.
 
-#### `spec.timestamp <string> (optional)`
+#### `spec.timestamp <string> (required)`
 
-* A timestamp value that can be provided by the creator for informational purposes. **Autopilot**
-does nothing with this information.
+* A timestamp value provided by the creator for informational purposes.
 
 #### `spec.commands[] (required)`
 
@@ -361,8 +364,8 @@ To read this status, this indicates that:
 
 ### Plan Status
 
-The `Plan` status at `.status.status` represents the overall status of the **autopilot**
-update operation. There are a number of statuses available:
+The `Plan` status at `.status.state` represents the overall status of the
+**autopilot** update operation. There are a number of statuses available:
 
 | Status | Description | Ends Plan? |
 | ------ | ----------- | ---------- |
@@ -370,6 +373,8 @@ update operation. There are a number of statuses available:
 | `Schedulable` | Indicates that the `Plan` can be re-evaluated to determine which next node to update. | No |
 | `SchedulableWait` | Scheduling operations are in progress, and no further update scheduling should occur. | No |
 | `Completed` | The `Plan` has run successfully to completion. | Yes |
+| `ApplyFailed` | A node has reported that it failed to apply the update. | Yes |
+| `Warning` | The checks before the update advise against it, e.g. because the cluster uses APIs that the new version removes. | Yes |
 | `Restricted` | The `Plan` included node types (controller or worker) that violates the `--exclude-from-plans` restrictions. | Yes |
 
 ### Node Status
@@ -380,8 +385,33 @@ Similar to the **Plan Status**, the individual nodes can have their own statuses
 | ------ | ----------- |
 | `SignalPending` | The node is available and awaiting an update signal |
 | `SignalSent` | Update signaling has been successfully applied to this node. |
+| `SignalCompleted` | The node has completed the update. |
+| `SignalApplyFailed` | The node has reported that it failed to apply the update. |
 | `SignalMissingPlatform` | This node is a platform that an update has not been provided for. |
 | `SignalMissingNode` | This node does have an associated `Node` (worker) or `ControlNode` (controller) object. |
+
+## Running another update
+
+There can only be one `Plan`, and **autopilot** only picks it up when it gets
+created. Applying changes to an existing `Plan` doesn't start another update, no
+matter if that `Plan` has completed or failed. To run another update:
+
+1. Wait until the `Plan` has ended, i.e. until it has one of the statuses that
+   end a `Plan` according to the [table above](#plan-status). If it has failed,
+   also wait for the nodes that are still in the middle of their update to
+   finish.
+2. Delete the `Plan`:
+
+   ```shell
+   kubectl delete plan autopilot
+   ```
+
+3. Create the new `Plan`. Give it a `spec.id` that differs from the one of the
+   previous `Plan`.
+
+If the `Plan` has failed, find out why before running it again. The `Plan` tells
+which nodes failed, see [Node Status](#node-status). The k0s logs of those nodes
+tell more.
 
 ## UpdateConfig
 
