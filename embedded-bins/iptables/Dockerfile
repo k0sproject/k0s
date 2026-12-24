@@ -16,8 +16,10 @@ RUN if [ ! -z "$(which apt)" ]; then \
     fi
 
 ARG VERSION
-RUN curl --proto '=https' --tlsv1.2 -L https://www.netfilter.org/projects/iptables/files/iptables-$VERSION.tar.xz \
-	| tar -C / -Jx
+RUN --mount=type=tmpfs,target=/tmp \
+	curl --proto '=https' --tlsv1.2 --fail --retry 5 --retry-all-errors -L -o /tmp/iptables.tar.xz \
+		https://www.netfilter.org/projects/iptables/files/iptables-$VERSION.tar.xz \
+	&& tar -C / -Jxf /tmp/iptables.tar.xz
 
 ARG TARGET_OS
 # -D__UAPI_DEF_ETHHDR is required to build on musl.

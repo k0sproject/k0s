@@ -16,8 +16,10 @@ RUN if [ ! -z "$(which apt)" ]; then \
     fi
 
 ARG VERSION
-RUN curl --proto '=https' --tlsv1.2 -L https://www.keepalived.org/software/keepalived-$VERSION.tar.gz \
-	| tar -C / -zx
+RUN --mount=type=tmpfs,target=/tmp \
+	curl --proto '=https' --tlsv1.2 --fail --retry 5 --retry-all-errors -L -o /tmp/keepalived.tar.gz \
+		https://www.keepalived.org/software/keepalived-$VERSION.tar.gz \
+	&& tar -C / -zxf /tmp/keepalived.tar.gz
 
 ARG BUILD_CFLAGS
 ARG BUILD_LDFLAGS
