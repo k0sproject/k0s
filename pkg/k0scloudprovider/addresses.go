@@ -42,13 +42,17 @@ func populateInternalAddress(addrs *[]v1.NodeAddress, node *v1.Node) {
 		return
 	}
 
-	// In scenarios where `--node-ip=<ip addr>` is provided to kubelet, a special annotation will be
-	// added to the node indicating the "provided" IP address.
+	// In scenarios where `--node-ip=<ip addr>` is provided to kubelet, a
+	// special annotation will be added to the node indicating the "provided" IP
+	// address. For dual-stack nodes, it contains two comma-separated IP
+	// addresses, one per address family.
 	//
 	// This needs to be provided as `node_controller.go` asserts on this.
 
-	if providedInternalIP, ok := node.Annotations[cloudproviderapi.AnnotationAlphaProvidedIPAddr]; ok {
-		*addrs = append(*addrs, v1.NodeAddress{Type: v1.NodeInternalIP, Address: providedInternalIP})
+	if providedInternalIPs, ok := node.Annotations[cloudproviderapi.AnnotationAlphaProvidedIPAddr]; ok {
+		for addr := range strings.SplitSeq(providedInternalIPs, ",") {
+			*addrs = append(*addrs, v1.NodeAddress{Type: v1.NodeInternalIP, Address: addr})
+		}
 		return
 	}
 

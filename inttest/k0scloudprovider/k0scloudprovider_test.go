@@ -6,6 +6,7 @@ package k0scloudprovider
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,7 +31,11 @@ func (s *K0sCloudProviderSuite) TestK0sGetsUp() {
 	ctx := s.Context()
 
 	s.Require().NoError(s.InitController(0, "--enable-k0s-cloud-provider", "--k0s-cloud-provider-update-frequency=1s"))
-	s.Require().NoError(s.RunWorkers("--enable-cloud-provider"))
+
+	// The kubelet won't auto-detect its IP address when running with a cloud
+	// provider, unless it's told to do so via an unspecified node IP. The k0s
+	// cloud provider then reports back the address that the kubelet detected.
+	s.Require().NoError(s.RunWorkers("--enable-cloud-provider", "--kubelet-extra-args=--node-ip=0.0.0.0"))
 
 	kc, err := s.KubeClient(s.ControllerNode(0))
 	s.Require().NoError(err)
@@ -44,15 +49,22 @@ func (s *K0sCloudProviderSuite) TestK0sGetsUp() {
 	s.Require().NoError(err)
 	s.Equal("k0s-cloud-provider://"+nodeName, node.Spec.ProviderID)
 
-	s.testAddAddress(ctx, kc, nodeName, "1.2.3.4")
-	s.testAddAddress(ctx, kc, nodeName, "2041:0000:140F::875B:131B")
-	s.testAddAddress(ctx, kc, nodeName, "GIGO")
-	s.testAddAddress(ctx, kc, nodeName, "1.2.3.4,GIGO")
+	nodeIP := s.GetIPAddress(nodeName)
+	s.Require().Contains(node.Status.Addresses, corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: nodeIP})
+
+	s.T().Log("Waiting for kube-router to become ready")
+	s.Require().NoError(common.WaitForKubeRouterReady(ctx, kc))
+
+	s.testAddAddress(ctx, kc, nodeName, nodeIP, "1.2.3.4")
+	s.testAddAddress(ctx, kc, nodeName, nodeIP, "2041:0000:140F::875B:131B")
+	s.testAddAddress(ctx, kc, nodeName, nodeIP, "GIGO")
+	s.testAddAddress(ctx, kc, nodeName, nodeIP, "1.2.3.4,GIGO")
 }
 
-// testAddAddress adds the provided address to a node and ensures that the
-// cloud-provider will set it on the node.
-func (s *K0sCloudProviderSuite) testAddAddress(ctx context.Context, client kubernetes.Interface, nodeName string, addresses string) {
+// testAddAddress sets the provided external addresses on a node and ensures
+// that the cloud-provider reports exactly those, next to the node's internal
+// IP and its hostname.
+func (s *K0sCloudProviderSuite) testAddAddress(ctx context.Context, client kubernetes.Interface, nodeName, nodeIP string, addresses string) {
 	// Adds or sets the special ExternalIPAnnotation with an IP address to the worker
 	// node, and after a few seconds the IP address should be listed as a NodeExternalIP.
 	patch := fmt.Sprintf(
@@ -62,26 +74,35 @@ func (s *K0sCloudProviderSuite) testAddAddress(ctx context.Context, client kuber
 	_, err := client.CoreV1().Nodes().Patch(ctx, nodeName, types.JSONPatchType, []byte(patch), metav1.PatchOptions{})
 	s.Require().NoError(err, "Failed to add or set the annotation for the external IP address")
 
-	// Need to ensure that a matching 'ExternalIP' address has been added,
+	// Need to ensure that the node's addresses are exactly the expected ones,
 	// indicating that k0s-cloud-provider properly processed the annotation.
+	expected := []corev1.NodeAddress{
+		{Type: corev1.NodeInternalIP, Address: nodeIP},
+		{Type: corev1.NodeHostName, Address: nodeName},
+	}
+	for addr := range strings.SplitSeq(addresses, ",") {
+		expected = append(expected, corev1.NodeAddress{Type: corev1.NodeExternalIP, Address: addr})
+	}
+
 	s.T().Logf("Waiting for k0s-cloud-provider to update the external IP on node %s to %s", nodeName, addresses)
-	s.Require().NoError(watch.Nodes(client.CoreV1().Nodes()).
+	var lastSeen []corev1.NodeAddress
+	err = watch.Nodes(client.CoreV1().Nodes()).
 		WithObjectName(nodeName).
 		WithErrorCallback(common.RetryWatchErrors(s.T().Logf)).
 		Until(ctx, func(node *corev1.Node) (bool, error) {
-			for addr := range strings.SplitSeq(addresses, ",") {
-				for _, nodeAddr := range node.Status.Addresses {
-					if nodeAddr.Type == corev1.NodeExternalIP {
-						if nodeAddr.Address == addr {
-							return true, nil
-						}
-						break
-					}
+			lastSeen = node.Status.Addresses
+			if len(lastSeen) != len(expected) {
+				return false, nil
+			}
+			for _, addr := range expected {
+				if !slices.Contains(lastSeen, addr) {
+					return false, nil
 				}
 			}
 
-			return false, nil
-		}), "While waiting for k0s-cloud-provider to update the external IP on node %s to %s", nodeName, addresses)
+			return true, nil
+		})
+	s.Require().NoError(err, "While waiting for k0s-cloud-provider to update the addresses of node %s to %v, last seen: %v", nodeName, expected, lastSeen)
 }
 
 func TestK0sCloudProviderSuite(t *testing.T) {
