@@ -61,6 +61,7 @@ func TestReconciler_Lifecycle(t *testing.T) {
 			leaderelector.Off(),
 			true,
 			false,
+			false,
 		)
 		require.NoError(t, err)
 		underTest.log = newTestLogger(t)
@@ -319,6 +320,7 @@ func TestReconciler_ResourceGeneration(t *testing.T) {
 		leaderelector.Off(),
 		true,
 		false,
+		false,
 	)
 	require.NoError(t, err)
 	underTest.log = newTestLogger(t)
@@ -506,6 +508,7 @@ func TestReconciler_ReconcilesOnChangesOnly(t *testing.T) {
 		leaderelector.Off(),
 		true,
 		false,
+		false,
 	)
 	require.NoError(t, err)
 	underTest.log = newTestLogger(t)
@@ -658,6 +661,7 @@ func TestReconciler_LeaderElection(t *testing.T) {
 		clients,
 		&le,
 		true,
+		false,
 		false,
 	)
 	require.NoError(t, err)
@@ -951,4 +955,33 @@ func (e *mockLeaderElector) AddLostLeaseCallback(func()) {
 
 func (e *mockLeaderElector) CurrentStatus() (leaderelection.Status, <-chan struct{}) {
 	panic("not expected to be called in tests")
+}
+
+func TestReconciler_BuildProfile_K0sCloudProviderEnabled(t *testing.T) {
+	k0sVars, err := config.NewCfgVars(nil, t.TempDir())
+	require.NoError(t, err)
+
+	for _, enabled := range []bool{false, true} {
+		reconciler, err := NewReconciler(
+			k0sVars,
+			v1beta1.DefaultClusterConfig(),
+			testutil.NewFakeClientFactory(),
+			leaderelector.Off(),
+			true,
+			false,
+			enabled,
+		)
+		require.NoError(t, err)
+
+		profile := reconciler.buildProfile(&snapshot{configSnapshot: &configSnapshot{konnectivityAgentPort: 8132}})
+		assert.Equal(t, enabled, profile.K0sCloudProviderEnabled)
+
+		cm, err := toConfigMap("default", profile)
+		require.NoError(t, err)
+		if enabled {
+			assert.Equal(t, "true", cm.Data["k0sCloudProviderEnabled"])
+		} else {
+			assert.NotContains(t, cm.Data, "k0sCloudProviderEnabled")
+		}
+	}
 }

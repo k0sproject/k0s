@@ -195,6 +195,17 @@ var roundtripTests = []roundtripTest{
 			"konnectivity": `{"enabled":true,"agentPort":1337}`,
 		},
 	},
+	{
+		"k0s_cloud_provider",
+		&Profile{
+			Konnectivity:            Konnectivity{AgentPort: 1337},
+			K0sCloudProviderEnabled: true,
+		},
+		map[string]string{
+			"konnectivity":            `{"agentPort":1337}`,
+			"k0sCloudProviderEnabled": "true",
+		},
+	},
 }
 
 func makeHostPort(host string, port uint16) net.HostPort {

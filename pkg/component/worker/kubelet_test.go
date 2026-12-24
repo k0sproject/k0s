@@ -10,8 +10,12 @@ import (
 	"testing"
 
 	"github.com/k0sproject/k0s/internal/pkg/net/resolvconf"
+	"github.com/k0sproject/k0s/internal/pkg/stringmap"
+	"github.com/k0sproject/k0s/pkg/apis/k0s/v1beta1"
+	"github.com/k0sproject/k0s/pkg/config"
 
 	corev1 "k8s.io/api/core/v1"
+	apitypes "k8s.io/apimachinery/pkg/types"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -142,4 +146,116 @@ func TestUseSystemdResolvedUplink(t *testing.T) {
 		assert.ErrorContains(t, err, "is a directory")
 		assert.False(t, useUplink)
 	})
+}
+
+func TestKubelet_BuildArgs_NodeIP(t *testing.T) {
+	k0sVars, err := config.NewCfgVars(nil, t.TempDir())
+	require.NoError(t, err)
+
+	tests := []struct {
+		name              string
+		kubelet           Kubelet
+		expectedNodeIP    string
+		expectHasNodeIP   bool
+		expectDualStackOp bool
+	}{
+		{
+			name: "k0s cloud provider enabled with IPv4 default",
+			kubelet: Kubelet{
+				NodeName:                apitypes.NodeName("worker-1"),
+				K0sVars:                 k0sVars,
+				EnableCloudProvider:     true,
+				K0sCloudProviderEnabled: true,
+			},
+			expectedNodeIP:  "0.0.0.0",
+			expectHasNodeIP: true,
+		},
+		{
+			name: "k0s cloud provider enabled with IPv6 primary family",
+			kubelet: Kubelet{
+				NodeName:                apitypes.NodeName("worker-1"),
+				K0sVars:                 k0sVars,
+				EnableCloudProvider:     true,
+				K0sCloudProviderEnabled: true,
+				PrimaryAddressFamily:    v1beta1.PrimaryFamilyIPv6,
+			},
+			expectedNodeIP:  "::",
+			expectHasNodeIP: true,
+		},
+		{
+			name: "k0s cloud provider enabled via extra args",
+			kubelet: Kubelet{
+				NodeName:                apitypes.NodeName("worker-1"),
+				K0sVars:                 k0sVars,
+				K0sCloudProviderEnabled: true,
+				ExtraArgs: stringmap.StringMap{
+					"--cloud-provider": "external",
+				},
+			},
+			expectedNodeIP:  "0.0.0.0",
+			expectHasNodeIP: true,
+		},
+		{
+			name: "explicit --node-ip in extra args is preserved",
+			kubelet: Kubelet{
+				NodeName:                apitypes.NodeName("worker-1"),
+				K0sVars:                 k0sVars,
+				EnableCloudProvider:     true,
+				K0sCloudProviderEnabled: true,
+				ExtraArgs: stringmap.StringMap{
+					"--node-ip": "10.0.0.1",
+				},
+			},
+			expectedNodeIP:  "10.0.0.1",
+			expectHasNodeIP: true,
+		},
+		{
+			name: "external cloud provider disabled on worker",
+			kubelet: Kubelet{
+				NodeName:                apitypes.NodeName("worker-1"),
+				K0sVars:                 k0sVars,
+				EnableCloudProvider:     false,
+				K0sCloudProviderEnabled: true,
+			},
+			expectHasNodeIP: false,
+		},
+		{
+			name: "k0s cloud provider disabled on controller",
+			kubelet: Kubelet{
+				NodeName:                apitypes.NodeName("worker-1"),
+				K0sVars:                 k0sVars,
+				EnableCloudProvider:     true,
+				K0sCloudProviderEnabled: false,
+			},
+			expectHasNodeIP: false,
+		},
+		{
+			name: "dual-stack takes precedence over k0s cloud provider",
+			kubelet: Kubelet{
+				NodeName:                apitypes.NodeName("invalid.node.name.example"),
+				K0sVars:                 k0sVars,
+				EnableCloudProvider:     true,
+				K0sCloudProviderEnabled: true,
+				DualStackEnabled:        true,
+			},
+			expectDualStackOp: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			args, err := tc.kubelet.buildArgs(t.Context())
+			if tc.expectDualStackOp {
+				require.ErrorContains(t, err, "failed to detect node IPs")
+				return
+			}
+			require.NoError(t, err)
+
+			nodeIP, hasNodeIP := args["--node-ip"]
+			assert.Equal(t, tc.expectHasNodeIP, hasNodeIP)
+			if tc.expectHasNodeIP {
+				assert.Equal(t, tc.expectedNodeIP, nodeIP)
+			}
+		})
+	}
 }
