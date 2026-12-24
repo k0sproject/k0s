@@ -11,9 +11,9 @@ import (
 
 // IsValidLease check whether or not the lease is expired
 func IsValidLease(lease coordinationv1.Lease) bool {
-	leaseDur := time.Duration(*lease.Spec.LeaseDurationSeconds)
+	leaseDur := time.Duration(*lease.Spec.LeaseDurationSeconds) * time.Second
 
-	leaseExpiry := lease.Spec.RenewTime.Add(leaseDur * time.Second)
+	leaseExpiry := lease.Spec.RenewTime.Add(leaseDur)
 
 	return leaseExpiry.After(time.Now())
 }

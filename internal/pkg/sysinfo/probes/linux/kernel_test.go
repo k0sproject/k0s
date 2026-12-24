@@ -83,7 +83,7 @@ func TestRequireKernelConfig(t *testing.T) {
 		})
 
 		t.Run("warnsIfNotFound", func(t *testing.T) {
-			var expectedErr noKConfigsFound
+			var expectedErr noKConfigsFoundError
 			c["IKCONFIG"] = configResult{kConfigUnknown, &expectedErr}
 			reporter := new(test_sysinfo.MockReporter)
 			reporter.On("Warn", mock.Anything, &expectedErr, "").Return(nil)
@@ -104,7 +104,7 @@ func TestKConfigProber(t *testing.T) {
 
 		option, err := probeKConfig(ensureKConfig("I_CERTAINLY_DONT_EXIST"))
 		assert.Equal(t, kConfigUnknown, option)
-		if _, ok := errors.AsType[*noKConfigsFound](err); ok {
+		if _, ok := errors.AsType[*noKConfigsFoundError](err); ok {
 			t.Logf("System doesn't seem to expose its kernel config: %v", err)
 		} else {
 			assert.NoError(t, err)

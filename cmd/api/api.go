@@ -231,7 +231,7 @@ func etcdHandler(log logrus.FieldLogger, certRootDir, etcdCertDir, etcdSocketPat
 			Key:  etcdCAKey,
 			Cert: etcdCACert,
 		}
-		resp.Header().Set("content-type", "application/json")
+		resp.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(resp).Encode(etcdResp); err != nil {
 			sendError(err, resp)
 			return
@@ -269,7 +269,7 @@ func caHandler(certRootDir string) http.Handler {
 		}
 		caResp.SAPub = saPub
 
-		resp.Header().Set("content-type", "application/json")
+		resp.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(resp).Encode(caResp); err != nil {
 			sendError(err, resp)
 			return

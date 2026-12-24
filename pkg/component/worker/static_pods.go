@@ -103,7 +103,7 @@ func NewStaticPods() interface {
 
 func (s *staticPods) ManifestURL() (*url.URL, error) {
 	if lifecycle := s.peekLifecycle(); lifecycle < staticPodsStarted {
-		return nil, staticPodsNotYet(staticPodsStarted)
+		return nil, staticPodsNotYetError(staticPodsStarted)
 	}
 
 	s.mu.Lock()
@@ -314,7 +314,7 @@ func (s *staticPods) content() []byte {
 func (s *staticPods) Init(context.Context) error {
 	// Nothing to initialize, but still check if this component is used correctly.
 	if !s.transition(staticPodsUninitialized, staticPodsInitialized) {
-		return staticPodsAlready(s.peekLifecycle())
+		return staticPodsAlreadyError(s.peekLifecycle())
 	}
 
 	return nil
@@ -327,10 +327,10 @@ func (s *staticPods) Start(ctx context.Context) error {
 	if !s.transition(staticPodsInitialized, staticPodsStarting) {
 		lifecycle := s.peekLifecycle()
 		if lifecycle < staticPodsInitialized {
-			return staticPodsNotYet(staticPodsInitialized)
+			return staticPodsNotYetError(staticPodsInitialized)
 		}
 
-		return staticPodsAlready(lifecycle)
+		return staticPodsAlreadyError(lifecycle)
 	}
 
 	// Open a TCP port to listen for incoming HTTP requests.
@@ -448,7 +448,7 @@ func (s *staticPods) Stop() error {
 		lifecycle := s.peekLifecycle()
 		if lifecycle < staticPodsStarted {
 			s.mu.Unlock()
-			return staticPodsNotYet(staticPodsStarted)
+			return staticPodsNotYetError(staticPodsStarted)
 		}
 	}
 
@@ -543,14 +543,14 @@ func (s *staticPods) peekLifecycle() staticPodsLifecycle {
 	return staticPodsLifecycle(atomic.LoadInt32((*int32)(&s.lifecycle)))
 }
 
-type staticPodsNotYet staticPodsLifecycle
+type staticPodsNotYetError staticPodsLifecycle
 
-func (l staticPodsNotYet) Error() string {
+func (l staticPodsNotYetError) Error() string {
 	return fmt.Sprintf("static_pods component is not yet %s", staticPodsLifecycle(l))
 }
 
-type staticPodsAlready staticPodsLifecycle
+type staticPodsAlreadyError staticPodsLifecycle
 
-func (l staticPodsAlready) Error() string {
+func (l staticPodsAlreadyError) Error() string {
 	return fmt.Sprintf("static_pods component is already %s", staticPodsLifecycle(l))
 }

@@ -39,12 +39,10 @@ func NewStatusCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if statusInfo != nil {
-				printStatus(cmd.OutOrStdout(), statusInfo, output)
-			} else {
+			if statusInfo == nil {
 				return config.ErrK0sNotRunning
 			}
-			return nil
+			return printStatus(cmd.OutOrStdout(), statusInfo, output)
 		},
 	}
 
@@ -103,13 +101,19 @@ func NewStatusSubCmdComponents() *cobra.Command {
 	return cmd
 }
 
-func printStatus(w io.Writer, status *status.K0sStatus, output string) {
+func printStatus(w io.Writer, status *status.K0sStatus, output string) error {
 	switch output {
 	case "json":
-		jsn, _ := json.MarshalIndent(status, "", "   ")
+		jsn, err := json.MarshalIndent(status, "", "   ")
+		if err != nil {
+			return err
+		}
 		fmt.Fprintln(w, string(jsn))
 	case "yaml":
-		ym, _ := yaml.Marshal(status)
+		ym, err := yaml.Marshal(status)
+		if err != nil {
+			return err
+		}
 		fmt.Fprintln(w, string(ym))
 	default:
 		fmt.Fprintln(w, "Version:", status.Version)
@@ -127,6 +131,7 @@ func printStatus(w io.Writer, status *status.K0sStatus, output string) {
 		if status.StubFile != "" {
 			fmt.Fprintln(w, "Service file:", status.StubFile)
 		}
-
 	}
+
+	return nil
 }

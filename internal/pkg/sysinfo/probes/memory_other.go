@@ -7,6 +7,6 @@ package probes
 
 func newTotalMemoryProber() totalMemoryProber {
 	return func() (uint64, error) {
-		return 0, probeUnsupported("Total memory detection unsupported on this platform")
+		return 0, probeUnsupportedError("Total memory detection unsupported on this platform")
 	}
 }
