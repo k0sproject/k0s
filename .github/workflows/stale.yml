@@ -20,4 +20,5 @@ jobs:
           remove-issue-stale-when-updated: true
           remove-pr-stale-when-updated: true
           exempt-issue-labels: "enhancement"
+          exempt-pr-labels: "adr"
           exempt-all-milestones: true
