@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net"
 	"text/template"
 
 	"github.com/Masterminds/sprig"
@@ -27,6 +28,34 @@ type TemplateWriter struct {
 	Patches v1beta1.Patches
 }
 
+const (
+	ipFamilyV4 = "IPv4"
+	ipFamilyV6 = "IPv6"
+)
+
+func ipAddressFamily(ip net.IP) string {
+	if ip.To4() == nil {
+		return ipFamilyV6
+	}
+
+	return ipFamilyV4
+}
+
+func ipv4s(ips []net.IP) []net.IP {
+	var ipv4s []net.IP
+	for _, ip := range ips {
+		if ipAddressFamily(ip) == ipFamilyV4 {
+			ipv4s = append(ipv4s, ip)
+		}
+	}
+	return ipv4s
+}
+
+var ipFuncMap = map[string]any{
+	"ipAddressFamily": ipAddressFamily,
+	"ipv4s":           ipv4s,
+}
+
 // Write executes the template and writes the results on disk
 func (p *TemplateWriter) Write() error {
 	return file.WriteAtomically(p.Path, constant.CertMode, p.WriteToBuffer)
@@ -34,7 +63,7 @@ func (p *TemplateWriter) Write() error {
 
 // WriteToBuffer writes the executed template (with patches applied) to w.
 func (p *TemplateWriter) WriteToBuffer(w io.Writer) error {
-	t, err := template.New(p.Name).Funcs(sprig.TxtFuncMap()).Parse(p.Template)
+	t, err := template.New(p.Name).Funcs(sprig.TxtFuncMap()).Funcs(ipFuncMap).Parse(p.Template)
 	if err != nil {
 		return fmt.Errorf("failed to parse template for %s: %w", p.Name, err)
 	}

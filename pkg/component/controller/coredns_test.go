@@ -5,6 +5,7 @@ package controller
 
 import (
 	"bytes"
+	"net"
 	"testing"
 
 	"github.com/k0sproject/k0s/internal/pkg/templatewriter"
@@ -18,7 +19,7 @@ func TestCoreDNS_RenderWithPatch(t *testing.T) {
 	cfg := coreDNSConfig{
 		Replicas:      1,
 		ClusterDomain: "cluster.local",
-		ClusterDNSIP:  "10.96.0.10",
+		ClusterDNSIPs: []net.IP{net.ParseIP("10.96.0.10")},
 		Image:         "coredns:latest",
 		PullPolicy:    "IfNotPresent",
 	}
