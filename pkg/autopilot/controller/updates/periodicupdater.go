@@ -13,7 +13,6 @@ import (
 	apv1beta2 "github.com/k0sproject/k0s/pkg/apis/autopilot/v1beta2"
 	uc "github.com/k0sproject/k0s/pkg/autopilot/channels"
 	apcli "github.com/k0sproject/k0s/pkg/autopilot/client"
-	apcore "github.com/k0sproject/k0s/pkg/autopilot/controller/plans/core"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -153,24 +152,20 @@ func (u *periodicUpdater) checkForUpdate() {
 	u.log.Infof("new version available: %+v", latestVersion)
 	// Check if there's existing plan in-progress
 	existingPlan := &apv1beta2.Plan{}
-	found := true
-	if err := u.k8sClient.Get(ctx, types.NamespacedName{Name: "autopilot"}, existingPlan, &crcli.GetOptions{}); err != nil {
-		if !errors.IsNotFound(err) {
-			u.log.WithError(err).Errorf("failed to get possible existing plans")
-			return
-		}
-		found = false
+	if err := u.k8sClient.Get(ctx, types.NamespacedName{Name: "autopilot"}, existingPlan, &crcli.GetOptions{}); err != nil && !errors.IsNotFound(err) {
+		u.log.WithError(err).Errorf("failed to get possible existing plans")
+		return
 	}
 
-	if found && existingPlan.Status.State != apcore.PlanCompleted {
+	if !needToUpdate(existingPlan, latestVersion.Version) {
 		u.log.Infof("existing plan in state %s, won't create a new one", existingPlan.Status.State.String())
 		return
 	}
 
 	// Create the update plan
 	plan := u.updateConfig.ToPlan(latestVersion)
-	if err := u.k8sClient.Patch(ctx, &plan, crcli.Apply, patchOpts...); err != nil {
-		u.log.Errorf("failed to patch plan: %v", err)
+	if err := replacePlan(ctx, u.k8sClient, existingPlan, &plan); err != nil {
+		u.log.WithError(err).Error("Failed to replace plan, will retry on next update check")
 		return
 	}
 	u.log.Info("successfully updated plan")
