@@ -8,6 +8,7 @@ package updates
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -119,16 +120,15 @@ func (u *cronUpdater) checkUpdates() {
 	}
 
 	logrus.Infof("Found next version to update to: %s", update.Version)
-	if !u.needToUpdate() {
+	if !needToUpdate(&curPlan, string(update.Version)) {
 		u.log.Info("no need to update, existing plan has either matching version or in-progress already")
 		return
 	}
 
 	plan := u.toPlan(update)
 
-	err = u.k8sClient.Patch(u.ctx, &plan, crcli.Apply, patchOpts...)
-	if err != nil {
-		u.log.Errorf("failed to patch plan: %s", err)
+	if err := replacePlan(u.ctx, u.k8sClient, &curPlan, &plan); err != nil {
+		u.log.WithError(err).Error("Failed to replace plan, will retry on next update check")
 		return
 	}
 	u.log.Info("successfully updated plan")
@@ -141,18 +141,39 @@ func (u *cronUpdater) Stop() {
 
 // needToUpdate checks the need to update. we'll create the update Plan if:
 // - there's no existing plan
-func (u *cronUpdater) needToUpdate() bool {
-	var plan apv1beta2.Plan
-	err := u.k8sClient.Get(u.ctx, crcli.ObjectKey{Name: "autopilot"}, &plan)
-	if err != nil && errors.IsNotFound(err) {
+// - the existing plan is completed and was for another version
+//
+// Recreating a completed plan for the same version would roll it out again on
+// each update check.
+func needToUpdate(existing *apv1beta2.Plan, version string) bool {
+	if existing.Name == "" {
 		return true
 	}
 
-	if plan.Status.State == appc.PlanCompleted {
-		return true
+	return existing.Status.State == appc.PlanCompleted && !slices.ContainsFunc(existing.Spec.Commands, func(cmd apv1beta2.PlanCommand) bool {
+		return (cmd.K0sUpdate != nil && cmd.K0sUpdate.Version == version) ||
+			(cmd.AirgapUpdate != nil && cmd.AirgapUpdate.Version == version)
+	})
+}
+
+// replacePlan creates the given plan, deleting the existing one first, if any.
+// Completed plans are never picked up again, not even if their spec changes.
+func replacePlan(ctx context.Context, client crcli.Client, existing, plan *apv1beta2.Plan) error {
+	if existing.Name != "" {
+		err := client.Delete(ctx, existing, crcli.Preconditions{
+			UID:             &existing.UID,
+			ResourceVersion: &existing.ResourceVersion,
+		})
+		if err != nil && !errors.IsNotFound(err) {
+			return fmt.Errorf("failed to delete existing plan: %w", err)
+		}
 	}
 
-	return false
+	if err := client.Patch(ctx, plan, crcli.Apply, patchOpts...); err != nil {
+		return fmt.Errorf("failed to create plan: %w", err)
+	}
+
+	return nil
 }
 
 func (u *cronUpdater) toPlan(nextVersion *uc.Update) apv1beta2.Plan {
