@@ -291,19 +291,20 @@ func (c *Command) Start(ctx context.Context, nodeName apitypes.NodeName, kubelet
 	}
 	componentManager.Add(ctx,
 		&worker.Kubelet{
-			NodeName:             nodeName,
-			CRISocket:            c.CriSocket,
-			EnableCloudProvider:  c.CloudProvider,
-			K0sVars:              c.K0sVars,
-			StaticPods:           staticPods,
-			Kubeconfig:           kubeletKubeconfigPath,
-			Configuration:        *workerConfig.KubeletConfiguration.DeepCopy(),
-			LogLevel:             c.LogLevels.Kubelet,
-			Labels:               c.Labels,
-			Taints:               c.Taints,
-			ExtraArgs:            kubeletExtraArgs,
-			DualStackEnabled:     workerConfig.DualStackEnabled,
-			PrimaryAddressFamily: workerConfig.PrimaryAddressFamily,
+			NodeName:                nodeName,
+			CRISocket:               c.CriSocket,
+			EnableCloudProvider:     c.CloudProvider,
+			K0sVars:                 c.K0sVars,
+			StaticPods:              staticPods,
+			Kubeconfig:              kubeletKubeconfigPath,
+			Configuration:           *workerConfig.KubeletConfiguration.DeepCopy(),
+			LogLevel:                c.LogLevels.Kubelet,
+			Labels:                  c.Labels,
+			Taints:                  c.Taints,
+			ExtraArgs:               kubeletExtraArgs,
+			DualStackEnabled:        workerConfig.DualStackEnabled,
+			K0sCloudProviderEnabled: workerConfig.K0sCloudProviderEnabled,
+			PrimaryAddressFamily:    workerConfig.PrimaryAddressFamily,
 		})
 
 	(&platformSpecificComponents{

@@ -21,14 +21,15 @@ import (
 )
 
 type Profile struct {
-	APIServerAddresses     []net.HostPort
-	KubeletConfiguration   kubeletv1beta1.KubeletConfiguration
-	NodeLocalLoadBalancing *v1beta1.NodeLocalLoadBalancing
-	Konnectivity           Konnectivity
-	PauseImage             *v1beta1.ImageSpec
-	DualStackEnabled       bool
-	AutopilotDisabled      bool
-	PrimaryAddressFamily   v1beta1.PrimaryAddressFamilyType
+	APIServerAddresses      []net.HostPort
+	KubeletConfiguration    kubeletv1beta1.KubeletConfiguration
+	NodeLocalLoadBalancing  *v1beta1.NodeLocalLoadBalancing
+	Konnectivity            Konnectivity
+	PauseImage              *v1beta1.ImageSpec
+	DualStackEnabled        bool
+	AutopilotDisabled       bool
+	K0sCloudProviderEnabled bool
+	PrimaryAddressFamily    v1beta1.PrimaryAddressFamilyType
 }
 
 func (p *Profile) DeepCopy() *Profile {
@@ -139,14 +140,15 @@ func ToConfigMapData(profile *Profile) (map[string]string, error) {
 
 func forEachConfigMapEntry(profile *Profile, f func(fieldName string, ptr any)) {
 	for fieldName, ptr := range map[string]any{
-		"apiServerAddresses":     &profile.APIServerAddresses,
-		"kubeletConfiguration":   &profile.KubeletConfiguration,
-		"nodeLocalLoadBalancing": &profile.NodeLocalLoadBalancing,
-		"konnectivity":           &profile.Konnectivity,
-		"pauseImage":             &profile.PauseImage,
-		"dualStackEnabled":       &profile.DualStackEnabled,
-		"autopilotDisabled":      &profile.AutopilotDisabled,
-		"primaryAddressFamily":   &profile.PrimaryAddressFamily,
+		"apiServerAddresses":      &profile.APIServerAddresses,
+		"kubeletConfiguration":    &profile.KubeletConfiguration,
+		"nodeLocalLoadBalancing":  &profile.NodeLocalLoadBalancing,
+		"konnectivity":            &profile.Konnectivity,
+		"pauseImage":              &profile.PauseImage,
+		"dualStackEnabled":        &profile.DualStackEnabled,
+		"autopilotDisabled":       &profile.AutopilotDisabled,
+		"k0sCloudProviderEnabled": &profile.K0sCloudProviderEnabled,
+		"primaryAddressFamily":    &profile.PrimaryAddressFamily,
 	} {
 		f(fieldName, ptr)
 	}

@@ -37,20 +37,21 @@ import (
 
 // Kubelet is the component implementation to manage kubelet
 type Kubelet struct {
-	NodeName             apitypes.NodeName
-	CRISocket            string
-	EnableCloudProvider  bool
-	K0sVars              *config.CfgVars
-	Kubeconfig           string
-	Configuration        kubeletv1beta1.KubeletConfiguration
-	StaticPods           StaticPods
-	LogLevel             string
-	ClusterDNS           string
-	Labels               map[string]string
-	Taints               []string
-	ExtraArgs            stringmap.StringMap
-	DualStackEnabled     bool
-	PrimaryAddressFamily v1beta1.PrimaryAddressFamilyType
+	NodeName                apitypes.NodeName
+	CRISocket               string
+	EnableCloudProvider     bool
+	K0sVars                 *config.CfgVars
+	Kubeconfig              string
+	Configuration           kubeletv1beta1.KubeletConfiguration
+	StaticPods              StaticPods
+	LogLevel                string
+	ClusterDNS              string
+	Labels                  map[string]string
+	Taints                  []string
+	ExtraArgs               stringmap.StringMap
+	DualStackEnabled        bool
+	K0sCloudProviderEnabled bool
+	PrimaryAddressFamily    v1beta1.PrimaryAddressFamilyType
 
 	configPath     string
 	supervisor     *supervisor.Supervisor
@@ -102,9 +103,31 @@ func (k *Kubelet) lookupNodeName(ctx context.Context) (ipv4, ipv6 net.IP, _ erro
 	return ipv4, ipv6, nil
 }
 
-// Run runs kubelet
+// Start runs kubelet
 func (k *Kubelet) Start(ctx context.Context) error {
 	logrus.Info("Starting kubelet")
+	args, err := k.buildArgs(ctx)
+	if err != nil {
+		return err
+	}
+
+	logrus.Debugf("starting kubelet with args: %v", args)
+	k.supervisor = &supervisor.Supervisor{
+		Name:    "kubelet",
+		BinPath: k.executablePath,
+		RunDir:  k.K0sVars.RunDir,
+		DataDir: k.K0sVars.DataDir,
+		Args:    args.ToArgs(),
+	}
+
+	if err := k.writeKubeletConfig(); err != nil {
+		return err
+	}
+
+	return k.supervisor.Supervise(ctx)
+}
+
+func (k *Kubelet) buildArgs(ctx context.Context) (stringmap.StringMap, error) {
 	args := stringmap.StringMap{
 		"--root-dir":   k.K0sVars.KubeletRootDir,
 		"--config":     k.configPath,
@@ -117,26 +140,34 @@ func (k *Kubelet) Start(ctx context.Context) error {
 		args["--node-labels"] = ((*cliflag.ConfigurationMap)(&k.Labels)).String()
 	}
 
-	if k.DualStackEnabled && k.ExtraArgs["--node-ip"] == "" {
-		// Kubelet uses a DNS lookup of the node name to figure out the node IP,
-		// but will only pick one for a single family. Do something similar as
-		// kubelet, but for both IPv4 and IPv6.
-		// https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/nodestatus/setters.go#L151-L179
-		ipv4, ipv6, err := k.lookupNodeName(ctx)
-		if err == nil && (ipv4 == nil || ipv6 == nil) {
-			err = fmt.Errorf("node name IP address lookup didn't return addresses for both families: IPv4: %s, IPv6: %s", ipv4, ipv6)
-		}
-		if err != nil {
-			return fmt.Errorf("failed to detect node IPs for %q: %w", k.NodeName, err)
-		}
+	if k.ExtraArgs["--node-ip"] == "" {
+		if k.DualStackEnabled {
+			// Kubelet uses a DNS lookup of the node name to figure out the node IP,
+			// but will only pick one for a single family. Do something similar as
+			// kubelet, but for both IPv4 and IPv6.
+			// https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/nodestatus/setters.go#L151-L179
+			ipv4, ipv6, err := k.lookupNodeName(ctx)
+			if err == nil && (ipv4 == nil || ipv6 == nil) {
+				err = fmt.Errorf("node name IP address lookup didn't return addresses for both families: IPv4: %s, IPv6: %s", ipv4, ipv6)
+			}
+			if err != nil {
+				return nil, fmt.Errorf("failed to detect node IPs for %q: %w", k.NodeName, err)
+			}
 
-		// The kubelet will perform some extra validations on the discovered IP
-		// addresses in the private function k8s.io/kubernetes/pkg/kubelet.validateNodeIP
-		// which won't be replicated here.
-		if k.PrimaryAddressFamily == v1beta1.PrimaryFamilyIPv6 {
-			args["--node-ip"] = ipv6.String() + "," + ipv4.String()
-		} else {
-			args["--node-ip"] = ipv4.String() + "," + ipv6.String()
+			// The kubelet will perform some extra validations on the discovered IP
+			// addresses in the private function k8s.io/kubernetes/pkg/kubelet.validateNodeIP
+			// which won't be replicated here.
+			if k.PrimaryAddressFamily == v1beta1.PrimaryFamilyIPv6 {
+				args["--node-ip"] = ipv6.String() + "," + ipv4.String()
+			} else {
+				args["--node-ip"] = ipv4.String() + "," + ipv6.String()
+			}
+		} else if k.K0sCloudProviderEnabled && (k.EnableCloudProvider || k.ExtraArgs["--cloud-provider"] == "external") {
+			if k.PrimaryAddressFamily == v1beta1.PrimaryFamilyIPv6 {
+				args["--node-ip"] = "::"
+			} else {
+				args["--node-ip"] = "0.0.0.0"
+			}
 		}
 	}
 
@@ -167,20 +198,7 @@ func (k *Kubelet) Start(ctx context.Context) error {
 	// Pin the node name that has been figured out by k0s
 	args["--hostname-override"] = string(k.NodeName)
 
-	logrus.Debugf("starting kubelet with args: %v", args)
-	k.supervisor = &supervisor.Supervisor{
-		Name:    "kubelet",
-		BinPath: k.executablePath,
-		RunDir:  k.K0sVars.RunDir,
-		DataDir: k.K0sVars.DataDir,
-		Args:    args.ToArgs(),
-	}
-
-	if err := k.writeKubeletConfig(); err != nil {
-		return err
-	}
-
-	return k.supervisor.Supervise(ctx)
+	return args, nil
 }
 
 // Stop stops kubelet
