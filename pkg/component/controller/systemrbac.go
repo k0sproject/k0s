@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/k0sproject/k0s/pkg/applier"
+	"github.com/k0sproject/k0s/internal/applier"
 	"github.com/k0sproject/k0s/pkg/component/manager"
 	"github.com/k0sproject/k0s/pkg/kubernetes"
 )

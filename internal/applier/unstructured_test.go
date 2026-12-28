@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/k0sproject/k0s/pkg/applier"
+	"github.com/k0sproject/k0s/internal/applier"
 )
 
 func TestToUnstructured(t *testing.T) {
