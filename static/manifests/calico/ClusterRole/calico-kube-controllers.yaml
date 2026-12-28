@@ -1,5 +1,5 @@
 ---
-# Source: https://github.com/projectcalico/calico/blob/v3.32.4/charts/calico/templates/calico-kube-controllers-rbac.yaml
+# Source: https://github.com/projectcalico/calico/blob/v3.33.1/charts/calico/templates/calico-kube-controllers-rbac.yaml
 # Include a clusterrole for the kube-controllers component,
 # and bind it to the calico-kube-controllers serviceaccount.
 kind: ClusterRole
@@ -47,6 +47,7 @@ rules:
       - ipreservations
     verbs:
       - list
+      - watch
   - apiGroups: ["projectcalico.org", "crd.projectcalico.org"]
     resources:
       - blockaffinities
@@ -62,13 +63,16 @@ rules:
       - update
       - delete
       - watch
-  # Pools are watched to maintain a mapping of blocks to IP pools.
+  # Pools are watched to maintain a mapping of blocks to IP pools. The pool
+  # controller records which of a set of overlapping pools is allocatable.
   - apiGroups: ["projectcalico.org", "crd.projectcalico.org"]
     resources:
       - ippools
+      - ippools/status
     verbs:
       - list
       - watch
+      - update
   # kube-controllers manages hostendpoints.
   - apiGroups: ["projectcalico.org", "crd.projectcalico.org"]
     resources:

@@ -1,5 +1,5 @@
 ---
-# Source: https://github.com/projectcalico/calico/blob/v3.32.4/charts/calico/templates/calico-node.yaml
+# Source: https://github.com/projectcalico/calico/blob/v3.33.1/charts/calico/templates/calico-node.yaml
 # This manifest installs the calico-node container, as well
 # as the CNI plugins and network config on
 # each master and worker node in a Kubernetes cluster.
@@ -53,7 +53,11 @@ spec:
         - name: install-cni
           image: "{{ .CalicoCNIImage }}"
           imagePullPolicy: {{ .PullPolicy }}
-          command: ["/opt/cni/bin/install"]
+          {{/*
+            K0s's image ships the upstream CNI plugins in /opt/cni/bin, so
+            there's no need for the cni-plugins init container that stages them.
+          */ -}}
+          args: ["component", "cni", "install"]
           {{/* K0s doesn't support eBPF mode for Calico.
           envFrom:
             - configMapRef:
@@ -67,11 +71,11 @@ spec:
               value: "10-calico.conflist"
             # The CNI network config to install on each node.
             - name: CNI_NETWORK_CONFIG
-              {{/* Inline the configuration to trigger rolling updates. TODO: cniVersion should be 1.0.0 https://github.com/k0sproject/k0s/issues/8847 */ -}}
+              {{/* Inline the configuration to trigger rolling updates. */ -}}
               value: |
                 {
                   "name": "k8s-pod-network",
-                  "cniVersion": "0.3.1",
+                  "cniVersion": "1.0.0",
                   "plugins": [
                     {
                       "type": "calico",
@@ -132,15 +136,16 @@ spec:
               name: cni-net-dir
           securityContext:
             privileged: true
+            runAsUser: 0
         {{- /* K0s doesn't support eBPF mode for Calico.
         # This init container mounts the necessary filesystems needed by the BPF data plane
         # i.e. bpf at /sys/fs/bpf and cgroup2 at /run/calico/cgroup. It also configures the initial
         # networking to allow communication with the API Server. Calico-node initialization is executed
         # in best effort fashion, i.e. no failure for errors, to not disrupt pod creation in iptables mode.
         - name: "ebpf-bootstrap"
-          image: docker.io/calico/node:v3.32.4
+          image: docker.io/calico/node:v3.33.1
           imagePullPolicy: IfNotPresent
-          command: ["calico-node", "-init", "-best-effort"]
+          command: ["calico", "component", "node", "init", "--best-effort"]
           volumeMounts:
             - mountPath: /sys/fs
               name: sys-fs
@@ -302,15 +307,20 @@ spec:
             preStop:
               exec:
                 command:
-                  - /usr/bin/calico-node
-                  - -shutdown
+                  - /usr/bin/calico
+                  - component
+                  - node
+                  - shutdown
           livenessProbe:
             exec:
               command:
-                - /usr/bin/calico-node
-                - -felix-live
+                - /usr/bin/calico
+                - component
+                - node
+                - health
+                - --felix-live
               {{- if eq .Mode "bird" }}
-                - -bird-live
+                - --bird-live
               {{- end }}
             periodSeconds: 10
             initialDelaySeconds: 10
@@ -319,10 +329,13 @@ spec:
           readinessProbe:
             exec:
               command:
-                - /usr/bin/calico-node
-                - -felix-ready
+                - /usr/bin/calico
+                - component
+                - node
+                - health
+                - --felix-ready
               {{- if eq .Mode "bird" }}
-                - -bird-ready
+                - --bird-ready
               {{- end }}
             periodSeconds: 10
             timeoutSeconds: 10
