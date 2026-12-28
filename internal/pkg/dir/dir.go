@@ -5,7 +5,6 @@ package dir
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"strings"
 
@@ -68,25 +67,6 @@ func (o *DirOptions) Apply() error {
 func IsDirectory(name string) bool {
 	fi, err := os.Stat(name)
 	return err == nil && fi.Mode().IsDir()
-}
-
-// GetAll return a list of dirs in given base path
-func GetAll(base string) ([]string, error) {
-	var dirs []string
-	if !IsDirectory(base) {
-		return dirs, fmt.Errorf("%s is not a directory", base)
-	}
-	fileInfos, err := os.ReadDir(base)
-	if err != nil {
-		return dirs, err
-	}
-
-	for _, f := range fileInfos {
-		if f.IsDir() {
-			dirs = append(dirs, f.Name())
-		}
-	}
-	return dirs, nil
 }
 
 // Init creates a path if it does not exist, and verifies its permissions, if it does

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -111,7 +112,7 @@ func (m *Manager) runWatchers(ctx context.Context) {
 	// Doing it the other way round introduces a race condition when directories
 	// get created after the initial listing but before the watch starts.
 
-	dirs, err := dir.GetAll(m.bundleDir)
+	entries, err := os.ReadDir(m.bundleDir)
 	if err != nil {
 		m.log.WithError(err).Error("Failed to read bundle directory")
 		return
@@ -119,11 +120,14 @@ func (m *Manager) runWatchers(ctx context.Context) {
 
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil) // satisfy linter, not required for correctness
-	stacks := make(map[string]stack, len(dirs))
+	stacks := make(map[string]stack, len(entries))
 	clients := NewClients(m.KubeClientFactory)
 
-	for _, dir := range dirs {
-		m.createStack(ctx, stacks, clients, filepath.Join(m.bundleDir, dir))
+	for _, entry := range entries {
+		// Follow symlinks, the same as for the Create events below.
+		if path := filepath.Join(m.bundleDir, entry.Name()); dir.IsDirectory(path) {
+			m.createStack(ctx, stacks, clients, path)
+		}
 	}
 
 	for {
