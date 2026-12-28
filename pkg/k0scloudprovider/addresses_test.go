@@ -54,6 +54,23 @@ var testDataFindInternalAddress = []populateAddressTestData{
 		},
 	},
 	{
+		name: "From Provided Dual-Stack",
+		input: &v1.Node{
+			ObjectMeta: metav1.ObjectMeta{
+				Annotations: map[string]string{
+					cloudproviderapi.AnnotationAlphaProvidedIPAddr: "1.2.3.4,2041:0000:140F::875B:131B",
+				},
+			},
+			Status: v1.NodeStatus{
+				Addresses: []v1.NodeAddress{},
+			},
+		},
+		output: []v1.NodeAddress{
+			{Type: v1.NodeInternalIP, Address: "1.2.3.4"},
+			{Type: v1.NodeInternalIP, Address: "2041:0000:140F::875B:131B"},
+		},
+	},
+	{
 		name: "From Provided Preferred",
 		input: &v1.Node{
 			ObjectMeta: metav1.ObjectMeta{
