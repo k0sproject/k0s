@@ -19,7 +19,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/k0sproject/k0s/pkg/token"
+	"github.com/k0sproject/k0s/internal/token"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"

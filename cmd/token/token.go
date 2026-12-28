@@ -6,7 +6,7 @@ package token
 import (
 	"fmt"
 
-	"github.com/k0sproject/k0s/pkg/token"
+	"github.com/k0sproject/k0s/internal/token"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
