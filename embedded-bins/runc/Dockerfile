@@ -15,8 +15,10 @@ RUN if [ ! -z "$(which apt)" ]; then \
 ENV GOPATH=/go
 
 ARG LIBSECCOMP_VERSION=2.6.0
-RUN curl --proto '=https' --tlsv1.2 -L https://github.com/seccomp/libseccomp/releases/download/v$LIBSECCOMP_VERSION/libseccomp-$LIBSECCOMP_VERSION.tar.gz \
-	| tar -C / -zx
+RUN --mount=type=tmpfs,target=/tmp \
+	curl --proto '=https' --tlsv1.2 --fail --retry 5 --retry-all-errors -L -o /tmp/libseccomp.tar.gz \
+		https://github.com/seccomp/libseccomp/releases/download/v$LIBSECCOMP_VERSION/libseccomp-$LIBSECCOMP_VERSION.tar.gz \
+	&& tar -C / -zxf /tmp/libseccomp.tar.gz
 
 RUN cd /libseccomp-$LIBSECCOMP_VERSION && ./configure --sysconfdir=/etc --enable-static --disable-shared
 
