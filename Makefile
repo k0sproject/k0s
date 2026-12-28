@@ -225,7 +225,8 @@ endif
 .bins.windows.stamp .bins.linux.stamp: embedded-bins/Makefile.variables
 	$(MAKE) -C embedded-bins \
 	  TARGET_OS=$(patsubst .bins.%.stamp,%,$@) \
-	  SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH)
+	  SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH) \
+	  K0S_VERSION=$(VERSION)
 	touch $@
 
 .PHONY: codegen
