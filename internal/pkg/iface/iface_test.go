@@ -76,6 +76,7 @@ func TestFirstPublicAddress(t *testing.T) {
 		{
 			name: "pod network interfaces are skipped",
 			ifaces: []iface{
+				{"tunl0", []string{"192.168.59.128/32"}},
 				{"kube-bridge", []string{"10.244.0.1/24"}},
 				{"cali123", []string{"10.244.1.1/32"}},
 				{"eth0", []string{"10.0.0.2/24"}},
