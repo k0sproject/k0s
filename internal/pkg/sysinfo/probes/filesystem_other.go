@@ -6,5 +6,5 @@
 package probes
 
 func (a *assertFileSystem) Probe(reporter Reporter) error {
-	return reporter.Warn(a.desc(), probeUnsupported("Filesystem detection unsupported on this platform"), "")
+	return reporter.Warn(a.desc(), probeUnsupportedError("Filesystem detection unsupported on this platform"), "")
 }

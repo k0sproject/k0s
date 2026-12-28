@@ -80,7 +80,7 @@ func (s *Supervisor) processWaitQuit(ctx context.Context, cmd *exec.Cmd) bool {
 		cause := context.Cause(ctx)
 		s.log.Debugf("Attempting to terminate supervised process (%v)", cause)
 		var stopOpts StopOpts
-		if stoppingErr, ok := errors.AsType[*stoppingErr](cause); ok {
+		if stoppingErr, ok := errors.AsType[*stoppingError](cause); ok {
 			stopOpts = stoppingErr.opts
 		}
 		if err := s.terminateSupervisedProcess(cmd, waitresult, stopOpts); err != nil {
@@ -195,9 +195,9 @@ type StopOpts struct {
 	DeferGracefulTerminationUntil <-chan struct{}
 }
 
-type stoppingErr struct{ opts StopOpts }
+type stoppingError struct{ opts StopOpts }
 
-func (*stoppingErr) Error() string { return "supervisor is stopping" }
+func (*stoppingError) Error() string { return "supervisor is stopping" }
 
 // Supervise Starts supervising the given process
 func (s *Supervisor) Supervise(ctx context.Context) error {
@@ -304,7 +304,7 @@ func (s *Supervisor) Supervise(ctx context.Context) error {
 	}
 
 	s.stop = func(opts StopOpts) {
-		cancel(&stoppingErr{opts})
+		cancel(&stoppingError{opts})
 		<-done
 	}
 	return nil

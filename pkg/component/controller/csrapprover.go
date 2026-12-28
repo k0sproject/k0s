@@ -151,9 +151,9 @@ func (a *CSRApprover) Start(ctx context.Context) error {
 	return nil
 }
 
-type csrCheckErr struct{ error }
+type csrCheckError struct{ error }
 
-func (e csrCheckErr) Unwrap() error { return e.error }
+func (e csrCheckError) Unwrap() error { return e.error }
 
 func (a *CSRApprover) approveCSR(ctx context.Context) error {
 	if !a.leaderElector.IsLeader() {
@@ -219,7 +219,7 @@ func (a *CSRApprover) fetchPendingCSRs(ctx context.Context) (iter.Seq[*certifica
 func (a *CSRApprover) processCSR(ctx context.Context, csr *certificatesv1.CertificateSigningRequest) error {
 	cr, err := a.authorizeKubeletServingCSR(ctx, csr)
 	if err != nil {
-		if _, ok := errors.AsType[csrCheckErr](err); ok {
+		if _, ok := errors.AsType[csrCheckError](err); ok {
 			return err
 		}
 
@@ -288,7 +288,7 @@ func (a *CSRApprover) authorizeKubeletServingCSR(ctx context.Context, csr *certi
 	}
 
 	if approved, err := a.authorizeCSRCreation(ctx, csr); err != nil {
-		return nil, csrCheckErr{fmt.Errorf("SubjectAccessReview failed: %w", err)}
+		return nil, csrCheckError{fmt.Errorf("SubjectAccessReview failed: %w", err)}
 	} else if !approved {
 		return nil, errors.New("requesting user is not allowed to create certificate signing requests")
 	}
@@ -415,7 +415,7 @@ func (a *CSRApprover) verifyNode(ctx context.Context, nodeName string, cr *x509.
 		if apierrors.IsNotFound(err) {
 			return err
 		}
-		return csrCheckErr{fmt.Errorf("failed to get node %q: %w", nodeName, err)}
+		return csrCheckError{fmt.Errorf("failed to get node %q: %w", nodeName, err)}
 	}
 	if len(node.Status.Addresses) > csrApproverMaxSANs {
 		return fmt.Errorf("node reports more than %d addresses", csrApproverMaxSANs)

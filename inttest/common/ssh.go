@@ -79,14 +79,14 @@ type SSHStreams struct {
 	Out, Err io.Writer
 }
 
-// SSHExecErrorWithStderr is the error returned by the various Exec* methods of
+// SSHExecWithStderrError is the error returned by the various Exec* methods of
 // [SSHConnection] in case a separate stderr was captured.
-type SSHExecErrorWithStderr struct {
+type SSHExecWithStderrError struct {
 	ExecErr error
 	Stderr  []byte
 }
 
-func (e *SSHExecErrorWithStderr) Error() string {
+func (e *SSHExecWithStderrError) Error() string {
 	var buf strings.Builder
 	buf.WriteString(e.ExecErr.Error())
 	if e.Stderr != nil {
@@ -96,7 +96,7 @@ func (e *SSHExecErrorWithStderr) Error() string {
 	return buf.String()
 }
 
-func (e *SSHExecErrorWithStderr) Unwrap() error {
+func (e *SSHExecWithStderrError) Unwrap() error {
 	return e.ExecErr
 }
 
@@ -125,7 +125,7 @@ func (c *SSHConnection) ExecWithOutput(ctx context.Context, cmd string) (string,
 
 	out := trimOutput(getOutputBuffer())
 	if err != nil {
-		return out, &SSHExecErrorWithStderr{err, getErrOnlyBuffer()}
+		return out, &SSHExecWithStderrError{err, getErrOnlyBuffer()}
 	}
 
 	return out, nil
@@ -170,7 +170,7 @@ func (c *SSHConnection) Exec(ctx context.Context, cmd string, streams SSHStreams
 			return errors.New("channel closed unexpectedly")
 		}
 		if getErr != nil && err != nil {
-			return &SSHExecErrorWithStderr{err, getErr()}
+			return &SSHExecWithStderrError{err, getErr()}
 		}
 		return err
 

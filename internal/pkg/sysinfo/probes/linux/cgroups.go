@@ -71,7 +71,7 @@ func (c *CgroupsProbes) probe(reporter probes.Reporter) error {
 }
 
 func reportCgroupSystemErr(reporter probes.Reporter, d probes.ProbeDesc, err error) error {
-	if detectionFailedErr, ok := errors.AsType[cgroupFsDetectionFailed](err); ok {
+	if detectionFailedErr, ok := errors.AsType[cgroupFsDetectionError](err); ok {
 		return reporter.Reject(d, detectionFailedErr, "")
 	}
 
@@ -93,7 +93,7 @@ func loadCgroupSystem(probeUname unameProber, mountPoint string) (cgroupSystem, 
 	if err := syscall.Statfs(mountPoint, &st); err != nil {
 		if os.IsNotExist(err) {
 			msg := fmt.Sprintf("no file system mounted at %q", mountPoint)
-			return nil, cgroupFsDetectionFailed(msg)
+			return nil, cgroupFsDetectionError(msg)
 		}
 
 		return nil, fmt.Errorf("failed to stat %q: %w", mountPoint, err)
@@ -109,17 +109,17 @@ func loadCgroupSystem(probeUname unameProber, mountPoint string) (cgroupSystem, 
 		return &cgroupV1{cgroupControllerProber{}}, nil
 	default:
 		msg := fmt.Sprintf("unexpected file system type of %q: 0x%x", mountPoint, st.Type)
-		return nil, cgroupFsDetectionFailed(msg)
+		return nil, cgroupFsDetectionError(msg)
 	}
 }
 
-type cgroupFsDetectionFailed string
+type cgroupFsDetectionError string
 
-func (c cgroupFsDetectionFailed) Error() string {
+func (c cgroupFsDetectionError) Error() string {
 	return string(c)
 }
 
-func (c cgroupFsDetectionFailed) String() string {
+func (c cgroupFsDetectionError) String() string {
 	return string(c)
 }
 

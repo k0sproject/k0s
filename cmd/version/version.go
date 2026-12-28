@@ -23,7 +23,7 @@ func NewVersionCmd() *cobra.Command {
 		Use:   "version",
 		Short: "Print the k0s version",
 		Args:  cobra.NoArgs,
-		Run: func(cmd *cobra.Command, _ []string) {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			info := versionInfo{
 				Version:      build.Version,
 				Runc:         build.RuncVersion,
@@ -34,7 +34,7 @@ func NewVersionCmd() *cobra.Command {
 				Konnectivity: build.KonnectivityVersion,
 			}
 
-			info.Print(cmd.OutOrStdout())
+			return info.Print(cmd.OutOrStdout())
 		},
 	}
 
@@ -55,7 +55,7 @@ type versionInfo struct {
 	Konnectivity string `json:"konnectivity,omitempty"`
 }
 
-func (v versionInfo) Print(w io.Writer) {
+func (v versionInfo) Print(w io.Writer) error {
 	if all {
 		fmt.Fprintln(w, "k0s :", v.Version)
 		fmt.Fprintln(w, "runc :", v.Runc)
@@ -65,9 +65,14 @@ func (v versionInfo) Print(w io.Writer) {
 		fmt.Fprintln(w, "etcd :", v.Etcd)
 		fmt.Fprintln(w, "konnectivity :", v.Konnectivity)
 	} else if isJsn {
-		jsn, _ := json.MarshalIndent(v, "", "   ")
+		jsn, err := json.MarshalIndent(v, "", "   ")
+		if err != nil {
+			return err
+		}
 		fmt.Fprintln(w, string(jsn))
 	} else {
 		fmt.Fprintln(w, v.Version)
 	}
+
+	return nil
 }
