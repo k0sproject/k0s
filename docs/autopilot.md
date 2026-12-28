@@ -43,6 +43,14 @@ spec:
     ...
 ```
 
+When a new version is available, autopilot creates a `Plan` named `autopilot`.
+If a `Plan` with that name already exists, it depends on its state:
+
+* A `Completed` plan for another version is deleted, and a new one is created.
+* A `Completed` plan for the same version is kept. Nothing is rolled out again.
+* A plan in any other state is kept, and no new one is created. This includes
+  failed plans: they block automatic updates until they are deleted.
+
 ## Update channels
 
 An update channel is a path on an update server that announces exactly one
