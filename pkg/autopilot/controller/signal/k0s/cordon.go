@@ -223,15 +223,10 @@ func (r *cordonUncordon) moveToNextState(ctx context.Context, signalNode crcli.O
 }
 
 func (r *cordonUncordon) run(ctx context.Context, signalNode crcli.Object) error {
-	node := &corev1.Node{}
-	// if signalNode is a Node cast it to *corev1.Node
-	if signalNode.GetObjectKind().GroupVersionKind().Kind == "Node" {
-		var ok bool
-		node, ok = signalNode.(*corev1.Node)
-		if !ok {
-			return errors.New("failed to cast signalNode to *corev1.Node")
-		}
-	} else {
+	// Use the signal node as it is if it's a Node.
+	node, isNode := signalNode.(*corev1.Node)
+	if !isNode {
+		node = &corev1.Node{}
 		nodeName := signalNode.GetName()
 		controlNode, ok := signalNode.(*autopilotv1beta2.ControlNode)
 		if ok {
@@ -282,8 +277,7 @@ func cordonAndDrainNode(drainer *drain.Helper, node *corev1.Node) error {
 }
 
 func needsCordoning(signalNode crcli.Object) bool {
-	kind := signalNode.GetObjectKind().GroupVersionKind().Kind
-	if kind == "Node" {
+	if _, isNode := signalNode.(*corev1.Node); isNode {
 		return true
 	}
 	for k, v := range signalNode.GetAnnotations() {
