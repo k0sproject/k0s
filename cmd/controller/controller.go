@@ -443,6 +443,19 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 			),
 		)
 	}
+	hasWindowsNodes := func() (*bool, <-chan struct{}) { return new(false), nil }
+	var observeWindowsNodes func(*uint)
+	if !slices.Contains(flags.DisableComponents, constant.WindowsNodeComponentName) {
+		var windowsNodeCount value.Latest[*uint]
+		observeWindowsNodes = windowsNodeCount.Set
+		hasWindowsNodes = func() (*bool, <-chan struct{}) {
+			count, changed := windowsNodeCount.Peek()
+			if count != nil {
+				return new(*count > 0), changed
+			}
+			return nil, changed
+		}
+	}
 	statusComponent := status.Status{
 		Prober: prober.DefaultProber,
 		StatusInformation: status.K0sStatus{
@@ -454,7 +467,10 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 			K0sVars:       c.K0sVars,
 			ClusterConfig: nodeConfig,
 		},
-		Socket: c.K0sVars.StatusSocketPath,
+		Socket:                  c.K0sVars.StatusSocketPath,
+		ControllerClientFactory: adminClientFactory,
+		NetworkProviderDisabled: slices.Contains(flags.DisableComponents, constant.NetworkProviderComponentName),
+		HasWindowsNodes:         hasWindowsNodes,
 	}
 	if controllerMode.WorkloadsEnabled() {
 		// The worker installs the real factory once it starts.
@@ -523,6 +539,7 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 		adminClientFactory,
 		configSource,
 	))
+	clusterComponents.Add(ctx, statusComponent.ClusterConfigReconciler())
 
 	if !slices.Contains(flags.DisableComponents, constant.HelmComponentName) {
 		clusterComponents.Add(ctx, controller.NewExtensionsController(
@@ -541,21 +558,12 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 		))
 	}
 
-	hasWindowsNodes := func() (*bool, <-chan struct{}) { return new(false), nil }
-	if !slices.Contains(flags.DisableComponents, constant.WindowsNodeComponentName) {
-		var windowsNodeCount value.Latest[*uint]
-		windowsStack, err := controller.NewWindowsStackComponent(adminClientFactory, windowsNodeCount.Set)
+	if observeWindowsNodes != nil {
+		windowsStack, err := controller.NewWindowsStackComponent(adminClientFactory, observeWindowsNodes)
 		if err != nil {
 			return fmt.Errorf("failed to create Windows stack component: %w", err)
 		}
 		clusterComponents.Add(ctx, windowsStack)
-		hasWindowsNodes = func() (*bool, <-chan struct{}) {
-			count, changed := windowsNodeCount.Peek()
-			if count != nil {
-				return new(*count > 0), changed
-			}
-			return nil, changed
-		}
 	}
 
 	if !slices.Contains(flags.DisableComponents, constant.KubeProxyComponentName) {

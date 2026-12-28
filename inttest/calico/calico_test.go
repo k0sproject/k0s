@@ -77,6 +77,9 @@ func (s *CalicoSuite) TestK0sGetsUp() {
 
 	s.Require().NoError(s.InitController(0, "--config=/tmp/k0s.yaml", "--feature-gates=IPv6SingleStack=true"))
 
+	// No workers yet, so there are no CNI pods to judge.
+	s.WaitForCNICondition(0, corev1.ConditionUnknown, "NoScheduledPods")
+
 	if s.isIPv6Only {
 		s.T().Log("Setting up IPv6 DNS for workers")
 		common.ConfigureIPv6ResolvConf(&s.BootlooseSuite)
@@ -93,6 +96,8 @@ func (s *CalicoSuite) TestK0sGetsUp() {
 
 	err = s.WaitForNodeReady("worker1", kc)
 	s.NoError(err)
+
+	s.WaitForCNICondition(0, corev1.ConditionTrue, "AllReady")
 
 	calicoDaemonset, err := kc.AppsV1().DaemonSets(metav1.NamespaceSystem).Get(ctx, "calico-node", metav1.GetOptions{})
 	s.Require().NoError(err)
