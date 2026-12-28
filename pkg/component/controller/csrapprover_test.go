@@ -102,6 +102,20 @@ func TestCSRApprover(t *testing.T) {
 		return t
 	}
 
+	// Returns the default network with the given node address space. Values
+	// that parse as CIDRs are CIDRs, everything else is a DNS name pattern.
+	networkWithNodeAddresses := func(cidrsOrPatterns ...string) *v1beta1.Network {
+		n := v1beta1.DefaultNetwork()
+		for _, value := range cidrsOrPatterns {
+			if _, err := netip.ParsePrefix(value); err == nil {
+				n.NodeAddresses.CIDRs = append(n.NodeAddresses.CIDRs, v1beta1.NodeCIDR(value))
+			} else {
+				n.NodeAddresses.DNSNames = append(n.NodeAddresses.DNSNames, v1beta1.NodeDNSName(value))
+			}
+		}
+		return n
+	}
+
 	type reviewMode uint8
 	const (
 		reviewModeAllow reviewMode = iota
@@ -429,6 +443,77 @@ func TestCSRApprover(t *testing.T) {
 			template:    templateWithIP("::"),
 			expectedErr: `IPAddresses[1]: forbidden: "::": is an unspecified address`,
 		},
+		{
+			testCase: "certificate inside the configured node address space",
+			objects:  nodeClaiming("10.0.0.2"),
+			network:  networkWithNodeAddresses("10.0.0.0/30", "fd00::/64", "CSR-Approver-*-node"),
+			template: func() *x509.CertificateRequest {
+				t := templateWithIP("10.0.0.2")
+				t.IPAddresses = append(t.IPAddresses, net.ParseIP("fd00::1"))
+				return t
+			}(),
+		},
+		{
+			testCase: "certificate for a DNS name in non-canonical notation matching a configured pattern",
+			objects:  nodeClaiming("Node-1.Nodes.Example.COM."),
+			network:  networkWithNodeAddresses("csr-approver-*", "*.nodes.example.com"),
+			template: func() *x509.CertificateRequest {
+				t := validTemplate()
+				t.DNSNames = append(t.DNSNames, "Node-1.Nodes.Example.COM.")
+				return t
+			}(),
+		},
+		{
+			testCase: "certificate with DNS names only restricted by node CIDRs",
+			objects:  nodeClaiming("node.example.com"),
+			network:  networkWithNodeAddresses("10.0.0.0/30"),
+			template: func() *x509.CertificateRequest {
+				t := validTemplate()
+				t.DNSNames = append(t.DNSNames, "node.example.com")
+				return t
+			}(),
+		},
+		{
+			testCase:    "certificate for an IP address outside of the configured node CIDRs",
+			objects:     nodeClaiming("10.0.0.4"),
+			network:     networkWithNodeAddresses("10.0.0.0/30"),
+			template:    templateWithIP("10.0.0.4"),
+			expectedErr: `IPAddresses[1]: forbidden: "10.0.0.4": is outside of the allowed node CIDRs`,
+		},
+		{
+			testCase:    "certificate for an IPv6 address with only IPv4 node CIDRs",
+			objects:     nodeClaiming("fd00::1"),
+			network:     networkWithNodeAddresses("10.0.0.0/8"),
+			template:    templateWithIP("fd00::1"),
+			expectedErr: `IPAddresses[1]: forbidden: "fd00::1": is outside of the allowed node CIDRs`,
+		},
+		{
+			testCase: "certificate for a DNS name outside of the configured node DNS names",
+			objects:  nodeClaiming("api.example.com"),
+			network:  networkWithNodeAddresses("csr-approver-*", "*.nodes.example.com"),
+			template: func() *x509.CertificateRequest {
+				t := validTemplate()
+				t.DNSNames = append(t.DNSNames, "api.example.com")
+				return t
+			}(),
+			expectedErr: `DNSNames[1]: forbidden: "api.example.com": matches none of the allowed node DNS names`,
+		},
+		{
+			testCase: "certificate for a DNS name with a wildcard spanning labels",
+			objects:  nodeClaiming("a.b.nodes.example.com"),
+			network:  networkWithNodeAddresses("csr-approver-*", "*.nodes.example.com"),
+			template: func() *x509.CertificateRequest {
+				t := validTemplate()
+				t.DNSNames = append(t.DNSNames, "a.b.nodes.example.com")
+				return t
+			}(),
+			expectedErr: `DNSNames[1]: forbidden: "a.b.nodes.example.com": matches none of the allowed node DNS names`,
+		},
+		{
+			testCase:    "certificate for a DNS name that only matches the beginning of a pattern",
+			network:     networkWithNodeAddresses("csr-approver-*.example.com"),
+			expectedErr: `DNSNames[0]: forbidden: "csr-approver-test-node": matches none of the allowed node DNS names`,
+		},
 	} {
 		t.Run(tt.testCase, func(t *testing.T) {
 			if tt.username == "" {
@@ -476,8 +561,11 @@ func TestCSRApprover(t *testing.T) {
 
 				logger, logs := test.NewNullLogger()
 				ctx := k0scontext.WithValue[logrus.FieldLogger](t.Context(), logger)
-				underTest := controller.NewCSRApprover(leaderelector.Off(), fakeFactory, tt.network)
+				underTest := controller.NewCSRApprover(leaderelector.Off(), fakeFactory, nil, tt.network)
 				require.NoError(t, underTest.Init(ctx))
+				// Only look at what's logged while processing the CSR, not at
+				// the startup warnings about the node address space.
+				logs.Reset()
 				require.NoError(t, underTest.Start(ctx))
 				t.Cleanup(func() { assert.NoError(t, underTest.Stop()) })
 
@@ -535,7 +623,7 @@ func TestCSRApprover(t *testing.T) {
 				return true, sar, nil
 			})
 
-			underTest := controller.NewCSRApprover(leaderelector.Off(), fakeFactory, v1beta1.DefaultNetwork())
+			underTest := controller.NewCSRApprover(leaderelector.Off(), fakeFactory, nil, v1beta1.DefaultNetwork())
 			require.NoError(t, underTest.Init(t.Context()))
 			require.NoError(t, underTest.Start(t.Context()))
 			t.Cleanup(func() { assert.NoError(t, underTest.Stop()) })
@@ -573,7 +661,7 @@ func TestCSRApprover(t *testing.T) {
 				return true, sar, nil
 			})
 
-			underTest := controller.NewCSRApprover(leaderelector.Off(), fakeFactory, v1beta1.DefaultNetwork())
+			underTest := controller.NewCSRApprover(leaderelector.Off(), fakeFactory, nil, v1beta1.DefaultNetwork())
 			require.NoError(t, underTest.Init(t.Context()))
 			require.NoError(t, underTest.Start(t.Context()))
 			t.Cleanup(func() { assert.NoError(t, underTest.Stop()) })
@@ -602,6 +690,115 @@ func TestCSRApprover(t *testing.T) {
 			}
 		})
 	})
+}
+
+func TestCSRApprover_WarnsAboutControlPlaneNodeAddresses(t *testing.T) {
+	network := v1beta1.DefaultNetwork()
+	network.NodeAddresses = v1beta1.NodeAddresses{
+		CIDRs:    []v1beta1.NodeCIDR{"10.0.0.0/16"},
+		DNSNames: []v1beta1.NodeDNSName{"*.example.com"},
+	}
+	network.ControlPlaneLoadBalancing = &v1beta1.ControlPlaneLoadBalancingSpec{
+		Enabled: true,
+		Keepalived: &v1beta1.KeepalivedSpec{
+			VRRPInstances: v1beta1.VRRPInstances{
+				{VirtualIPs: []string{"10.0.1.1/24", "192.168.1.1/24"}},
+			},
+			VirtualServers: v1beta1.VirtualServers{
+				{IPAddress: "10.0.2.1"},
+			},
+		},
+	}
+	api := &v1beta1.APISpec{
+		Address:         "10.0.0.1",
+		ExternalAddress: "api.example.com:6443",
+		SANs:            []string{"192.168.0.1", "api.example.org", "k8s.example.com"},
+	}
+
+	logger, logs := test.NewNullLogger()
+	ctx := k0scontext.WithValue[logrus.FieldLogger](t.Context(), logger)
+	underTest := controller.NewCSRApprover(leaderelector.Off(), testutil.NewFakeClientFactory(), api, network)
+	require.NoError(t, underTest.Init(ctx))
+
+	var warned []string
+	for _, entry := range logs.AllEntries() {
+		assert.Equal(t, logrus.WarnLevel, entry.Level)
+		assert.Contains(t, entry.Message, "Control plane ")
+		assert.Contains(t, entry.Message, " nodes may obtain kubelet serving certificates for it")
+		if address, ok := entry.Data["address"].(string); assert.True(t, ok, "address field is missing or not a string") {
+			warned = append(warned, address)
+		}
+	}
+	assert.ElementsMatch(t, []string{"10.0.0.1", "10.0.1.1", "10.0.2.1", "api.example.com", "k8s.example.com"}, warned)
+
+	t.Run("not without node addresses", func(t *testing.T) {
+		logger, logs := test.NewNullLogger()
+		ctx := k0scontext.WithValue[logrus.FieldLogger](t.Context(), logger)
+		underTest := controller.NewCSRApprover(leaderelector.Off(), testutil.NewFakeClientFactory(), api, v1beta1.DefaultNetwork())
+		require.NoError(t, underTest.Init(ctx))
+		assert.Empty(t, logs.AllEntries())
+	})
+
+	t.Run("about BGP virtual IPs", func(t *testing.T) {
+		network := v1beta1.DefaultNetwork()
+		network.NodeAddresses = v1beta1.NodeAddresses{
+			CIDRs:    []v1beta1.NodeCIDR{"10.0.0.0/16"},
+			DNSNames: []v1beta1.NodeDNSName{"*.example.com"},
+		}
+		network.ControlPlaneLoadBalancing = &v1beta1.ControlPlaneLoadBalancingSpec{
+			Enabled: true,
+			Type:    v1beta1.CPLBTypeBGP,
+			BGP: &v1beta1.BGPSpec{
+				VirtualIPs: []string{"10.0.3.1/32", "192.168.3.1/32"},
+			},
+		}
+
+		logger, logs := test.NewNullLogger()
+		ctx := k0scontext.WithValue[logrus.FieldLogger](t.Context(), logger)
+		underTest := controller.NewCSRApprover(leaderelector.Off(), testutil.NewFakeClientFactory(), &v1beta1.APISpec{Address: "192.168.0.1"}, network)
+		require.NoError(t, underTest.Init(ctx))
+
+		var warned []string
+		for _, entry := range logs.AllEntries() {
+			if address, ok := entry.Data["address"].(string); ok {
+				warned = append(warned, address)
+			}
+		}
+		assert.Equal(t, []string{"10.0.3.1"}, warned, "Only the BGP virtual IP inside the node CIDRs should be reported")
+	})
+
+	for _, tc := range []struct {
+		name          string
+		nodeAddresses v1beta1.NodeAddresses
+		want          string
+	}{
+		{
+			"when only CIDRs are configured",
+			v1beta1.NodeAddresses{CIDRs: []v1beta1.NodeCIDR{"10.0.0.0/16"}},
+			"Only node CIDRs are configured, nodes may obtain kubelet serving certificates for any DNS name they report",
+		},
+		{
+			"when only DNS names are configured",
+			v1beta1.NodeAddresses{DNSNames: []v1beta1.NodeDNSName{"*.example.com"}},
+			"Only node DNS names are configured, nodes may obtain kubelet serving certificates for any IP address they report",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			network := v1beta1.DefaultNetwork()
+			network.NodeAddresses = tc.nodeAddresses
+
+			logger, logs := test.NewNullLogger()
+			ctx := k0scontext.WithValue[logrus.FieldLogger](t.Context(), logger)
+			underTest := controller.NewCSRApprover(leaderelector.Off(), testutil.NewFakeClientFactory(), &v1beta1.APISpec{Address: "192.168.0.1"}, network)
+			require.NoError(t, underTest.Init(ctx))
+
+			var messages []string
+			for _, entry := range logs.AllEntries() {
+				messages = append(messages, entry.Message)
+			}
+			assert.Equal(t, []string{tc.want}, messages, "Setting only one of the lists should be warned about")
+		})
+	}
 }
 
 func pemWithTemplate(template *x509.CertificateRequest, key crypto.PrivateKey) []byte {

@@ -528,6 +528,36 @@ Configuration options required for using VRRP to configure VIPs in control plane
 | `extendedNextHop` | Advertises the IPv4 VIPs to the neighbors of an IPv6 prefix with an IPv6 next hop (RFC 8950). Default: `false`. |
 | `bfd`             | Enables BFD, like for `peers`.                                                                                  |
 
+#### `spec.network.nodeAddresses`
+
+Restricts the names and addresses that nodes may obtain [kubelet serving
+certificates] for. Without this setting, a node can obtain a certificate for
+every name and address it reports for itself, except for those that k0s never
+approves, such as the names and addresses of in-cluster services. With it, every
+requested IP address must additionally be inside one of the CIDRs, and every
+requested DNS name must match one of the patterns. Like `serviceCIDR`, this is
+read by each controller at startup and isn't part of the [dynamic
+configuration].
+
+The two lists are independent: an empty list leaves that kind of name
+unrestricted, and a node can still claim any such name. Either list is accepted
+on its own, but bounding only one leaves the other kind of name open, so most
+setups want both. k0s logs a warning at startup if only one of them is set.
+
+Each controller also warns at startup if its own address, or a control plane
+load balancing virtual IP, falls inside the allowed space, so check the logs of
+every controller, not just the leader's. When `spec.api.externalAddress` is a
+DNS name and control plane load balancing isn't used, the addresses it resolves
+to aren't covered by that warning.
+
+| Element    | Description                                                                                                                                                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cidrs`    | List of CIDRs that contain the nodes' IP addresses. IP addresses outside of all of them aren't approved. If empty, IP addresses are unrestricted.                                                                                                |
+| `dnsNames` | List of patterns for the nodes' DNS names. DNS names matching none of them aren't approved. Patterns are matched case-insensitively, and `*` matches any sequence of characters within a single DNS label. If empty, DNS names are unrestricted. |
+
+[kubelet serving certificates]: worker-node-config.md#kubelet-serving-certificates
+[dynamic configuration]: dynamic-configuration.md
+
 ### `spec.controllerManager`
 
 | Element     | Description                                                                                                                                                                                                                                                                            |
