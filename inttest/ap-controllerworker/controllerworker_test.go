@@ -404,6 +404,8 @@ func (s *controllerworkerSuite) TestApply() {
 			})
 		require.NoError(err)
 	}
+
+	s.NoError(aptest.WaitForSystemComponentsUpdated(ctx, c))
 }
 
 func TestControllerWorkerSuite(t *testing.T) {
