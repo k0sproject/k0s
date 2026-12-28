@@ -88,7 +88,7 @@ instead of in an arbitrary order based on when they finish downloading.
 			}
 
 			buffered := bufio.NewWriter(out)
-			if err := bundler.Run(cmd.Context(), refs, out); err != nil {
+			if err := bundler.Run(cmd.Context(), refs, buffered); err != nil {
 				return err
 			}
 			return buffered.Flush()
