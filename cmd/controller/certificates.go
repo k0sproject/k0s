@@ -63,8 +63,12 @@ func (c *Certificates) Init(ctx context.Context) error {
 		logrus.WithError(err).Warn("Files with key material for kube-apiserver user will be owned by root")
 	}
 	eg.Go(func() error {
-		// Front proxy CA
-		if err := c.CertManager.EnsureCA("front-proxy-ca", "kubernetes-front-proxy-ca", c.ClusterSpec.API.CA.ExpiresAfter.Duration); err != nil {
+		// Front proxy CA. Only aggregated APIs depend on it and its client
+		// certificate, so an expired one is a warning, not a startup error.
+		if err := c.CertManager.EnsureCA("front-proxy-ca", "kubernetes-front-proxy-ca", c.ClusterSpec.API.CA.ExpiresAfter.Duration); errors.Is(err, certificate.ErrExpired) {
+			logrus.WithError(err).Warn("Aggregated APIs won't be available")
+			return nil
+		} else if err != nil {
 			return err
 		}
 
@@ -78,6 +82,10 @@ func (c *Certificates) Init(ctx context.Context) error {
 			CAKey:  proxyCertKey,
 		}
 		_, err := c.CertManager.EnsureCertificate(proxyClientReq, apiServerUID, c.ClusterSpec.API.CA.CertificatesExpireAfter.Duration)
+		if errors.Is(err, certificate.ErrExpired) {
+			logrus.WithError(err).Warn("Aggregated APIs won't be available")
+			return nil
+		}
 
 		return err
 	})
