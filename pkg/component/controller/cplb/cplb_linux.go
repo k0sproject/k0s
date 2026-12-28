@@ -29,6 +29,7 @@ import (
 	"github.com/k0sproject/k0s/pkg/constant"
 	"github.com/sirupsen/logrus"
 	"github.com/vishvananda/netlink"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 const (
@@ -46,6 +47,11 @@ type Keepalived struct {
 	KubeConfigPath  string
 	Address         string
 
+	KonnectivityAgentPort int
+	K0sAPIPort            int
+
+	konnectivityBindPort   int
+	k0sAPIBindPort         int
 	keepalivedConfig       *keepalivedConfig
 	supervisor             *supervisor.Supervisor
 	uid                    int
@@ -67,6 +73,12 @@ func (k *Keepalived) Init(_ context.Context) error {
 	k.log = logrus.WithField("component", "CPLB")
 
 	var err error
+	if len(k.Config.VirtualServers) == 0 {
+		k.konnectivityBindPort, k.k0sAPIBindPort, err = proxyBindPorts(k.Config.UserSpaceProxyPort)
+		if err != nil {
+			return err
+		}
+	}
 	k.uid, err = users.LookupUID(constant.KeepalivedUser)
 	if err != nil {
 		err = fmt.Errorf("failed to lookup UID for %q: %w", constant.KeepalivedUser, err)
@@ -115,6 +127,9 @@ func (k *Keepalived) Start(ctx context.Context) error {
 		APIServerPort:  k.APIPort,
 		K0sBin:         escapeSingleQuotes(os.Args[0]),
 		RunDir:         escapeSingleQuotes(k.K0sVars.RunDir),
+
+		KonnectivityAgentPort: k.KonnectivityAgentPort,
+		K0sAPIPort:            k.K0sAPIPort,
 	}
 
 	if len(k.Config.VirtualServers) > 0 {
@@ -402,7 +417,9 @@ func (k *Keepalived) startReverseProxy() error {
 	k.proxy = tcpproxy.Proxy{}
 	// We don't know how long until we get the first update, so initially we
 	// forward everything to localhost
-	k.proxy.SetRoutes(fmt.Sprintf(":%d", k.Config.UserSpaceProxyPort), []tcpproxy.Route{tcpproxy.To(fmt.Sprintf("127.0.0.1:%d", k.APIPort))})
+	for _, p := range k.proxiedPorts() {
+		k.proxy.SetRoutes(fmt.Sprintf(":%d", p.bindPort), []tcpproxy.Route{tcpproxy.To(fmt.Sprintf("127.0.0.1:%d", p.port))})
+	}
 	if err := k.proxy.Start(); err != nil {
 		return fmt.Errorf("failed to start proxy: %w", err)
 	}
@@ -423,17 +440,58 @@ func (k *Keepalived) watchReconcilerUpdatesReverseProxy(ctx context.Context) {
 }
 
 func (k *Keepalived) setProxyRoutes() {
-	routes := []tcpproxy.Route{}
-	port := strconv.Itoa(k.APIPort)
-	for _, addr := range k.reconciler.GetIPs() {
-		routes = append(routes, tcpproxy.To(net.JoinHostPort(addr, port)))
-	}
-
-	if len(routes) == 0 {
+	addrs := k.reconciler.GetIPs()
+	if len(addrs) == 0 {
 		k.log.Error("No API servers available, leave previous configuration")
 		return
 	}
-	k.proxy.SetRoutes(fmt.Sprintf(":%d", k.Config.UserSpaceProxyPort), routes)
+
+	for _, p := range k.proxiedPorts() {
+		routes := []tcpproxy.Route{}
+		port := strconv.Itoa(p.port)
+		for _, addr := range addrs {
+			routes = append(routes, tcpproxy.To(net.JoinHostPort(addr, port)))
+		}
+		k.proxy.SetRoutes(fmt.Sprintf(":%d", p.bindPort), routes)
+	}
+}
+
+type proxiedPort struct{ port, bindPort int }
+
+func (k *Keepalived) proxiedPorts() []proxiedPort {
+	return []proxiedPort{
+		{k.APIPort, k.Config.UserSpaceProxyPort},
+		{k.KonnectivityAgentPort, k.konnectivityBindPort},
+		{k.K0sAPIPort, k.k0sAPIBindPort},
+	}
+}
+
+func proxyBindPorts(proxyPort int) (konnectivity, k0sAPI int, err error) {
+	if konnectivity, err = bindPortFromEnv("K0S_CPLB_KONNECTIVITY_PROXY_PORT", 8134); err != nil {
+		return 0, 0, err
+	}
+	if k0sAPI, err = bindPortFromEnv("K0S_CPLB_K0S_API_PROXY_PORT", 9444); err != nil {
+		return 0, 0, err
+	}
+	if konnectivity == k0sAPI || konnectivity == proxyPort || k0sAPI == proxyPort {
+		return 0, 0, fmt.Errorf("the user space proxy bind ports %d, %d and %d must be distinct", proxyPort, konnectivity, k0sAPI)
+	}
+	return konnectivity, k0sAPI, nil
+}
+
+func bindPortFromEnv(name string, def int) (int, error) {
+	value := os.Getenv(name)
+	if value == "" {
+		return def, nil
+	}
+	port, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s: %w", name, err)
+	}
+	if msgs := validation.IsValidPortNum(port); len(msgs) > 0 {
+		return 0, fmt.Errorf("invalid %s: %s", name, strings.Join(msgs, ", "))
+	}
+	return port, nil
 }
 
 func (k *Keepalived) redirectToProxyIPTables(op string) error {
@@ -442,27 +500,29 @@ func (k *Keepalived) redirectToProxyIPTables(op string) error {
 			vip, _, _ := strings.Cut(vipCIDR, "/")
 			ip := net.ParseIP(vip)
 
-			cmdArgs := []string{
-				"-t", "nat", op, "PREROUTING", "-p", "tcp",
-				"-d", vip, "--dport", strconv.Itoa(k.APIPort),
-			}
-			cmdArgs = append(cmdArgs, k.proxyTarget(ip)...)
-
-			switch op {
-			case iptablesCommandAppend:
-				k.log.Infof("Adding iptables rule to redirect %s", vip)
-			case iptablesCommandDelete:
-				k.log.Infof("Deleting iptables rule to redirect %s", vip)
-			}
-
 			iptablesBin := "iptables"
 			if ip != nil && ip.To4() == nil {
 				iptablesBin = "ip6tables"
 			}
-			cmd := exec.Command(filepath.Join(k.K0sVars.BinDir, iptablesBin), cmdArgs...)
-			output, err := cmd.CombinedOutput()
-			if err != nil {
-				return fmt.Errorf("failed to execute iptables command: %w, output: %s", err, output)
+			for _, p := range k.proxiedPorts() {
+				cmdArgs := []string{
+					"-t", "nat", op, "PREROUTING", "-p", "tcp",
+					"-d", vip, "--dport", strconv.Itoa(p.port),
+				}
+				cmdArgs = append(cmdArgs, k.proxyTarget(ip, p.bindPort)...)
+
+				switch op {
+				case iptablesCommandAppend:
+					k.log.Infof("Adding iptables rule to redirect %s port %d", vip, p.port)
+				case iptablesCommandDelete:
+					k.log.Infof("Deleting iptables rule to redirect %s port %d", vip, p.port)
+				}
+
+				cmd := exec.Command(filepath.Join(k.K0sVars.BinDir, iptablesBin), cmdArgs...)
+				output, err := cmd.CombinedOutput()
+				if err != nil {
+					return fmt.Errorf("failed to execute iptables command: %w, output: %s", err, output)
+				}
 			}
 		}
 	}
@@ -470,8 +530,8 @@ func (k *Keepalived) redirectToProxyIPTables(op string) error {
 }
 
 // REDIRECT drops packets from interfaces without an address, such as Calico's veths.
-func (k *Keepalived) proxyTarget(vip net.IP) []string {
-	port := strconv.Itoa(k.Config.UserSpaceProxyPort)
+func (k *Keepalived) proxyTarget(vip net.IP, bindPort int) []string {
+	port := strconv.Itoa(bindPort)
 	if addr := net.ParseIP(k.Address); addr != nil && vip != nil && (addr.To4() == nil) == (vip.To4() == nil) {
 		return []string{"-j", "DNAT", "--to-destination", net.JoinHostPort(k.Address, port)}
 	}
@@ -540,6 +600,13 @@ type keepalivedConfig struct {
 	IPVSLoadBalancer bool
 	K0sBin           string
 	RunDir           string
+
+	KonnectivityAgentPort int
+	K0sAPIPort            int
+}
+
+func (c *keepalivedConfig) Ports() []int {
+	return []int{c.APIServerPort, c.KonnectivityAgentPort, c.K0sAPIPort}
 }
 
 const dummyLinkName = "dummyvip0"
