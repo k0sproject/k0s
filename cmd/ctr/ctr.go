@@ -11,7 +11,7 @@ import (
 	"github.com/k0sproject/k0s/pkg/component/worker/containerd"
 	"github.com/k0sproject/k0s/pkg/config"
 	"github.com/spf13/cobra"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 const pathEnv = "PATH"
@@ -33,7 +33,7 @@ func NewCtrCommand() *cobra.Command {
 			args := extractCtrCommand(os.Args)
 			newPath := dir.PathListJoin(opts.K0sVars.BinDir, os.Getenv(pathEnv))
 			os.Setenv(pathEnv, newPath)
-			return containerdCtr.Run(args)
+			return containerdCtr.Run(cmd.Context(), args)
 		},
 	}
 
