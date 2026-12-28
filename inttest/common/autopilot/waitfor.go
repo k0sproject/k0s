@@ -14,8 +14,8 @@ import (
 
 	"github.com/k0sproject/k0s/inttest/common"
 
-	extensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
-	extensionsclient "k8s.io/apiextensions-apiserver/pkg/client/clientset/clientset/typed/apiextensions/v1"
+	extensionsv1 "k8s.io/apiextensions-api/pkg/apis/apiextensions/v1"
+	extensionsclient "k8s.io/apiextensions-api/pkg/client/clientset/clientset/typed/apiextensions/v1"
 
 	"github.com/sirupsen/logrus"
 )

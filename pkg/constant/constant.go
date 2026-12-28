@@ -63,7 +63,7 @@ const (
 	KeepalivedUser = "keepalived"
 
 	// KubernetesMajorMinorVersion defines the current embedded major.minor version info
-	KubernetesMajorMinorVersion = "1.37"
+	KubernetesMajorMinorVersion = "1.38"
 
 	/* Image Constants */
 
@@ -78,9 +78,9 @@ const (
 	KubePauseWindowsContainerImage        = "registry.k8s.io/pause"
 	KubePauseWindowsContainerImageVersion = "3.10.2"
 	KubeProxyImage                        = "quay.io/k0sproject/kube-proxy"
-	KubeProxyImageVersion                 = "v1.37.4-k0s.0"
+	KubeProxyImageVersion                 = "v1.38.0-k0s.0"
 	KubeProxyWindowsImage                 = "docker.io/sigwindowstools/kube-proxy"
-	KubeProxyWindowsImageVersion          = "v1.37.4-calico-hostprocess"
+	KubeProxyWindowsImageVersion          = "v1.38.0-calico-hostprocess"
 	CoreDNSImage                          = "quay.io/k0sproject/coredns"
 	CoreDNSImageVersion                   = "1.15.0-k0s.1"
 	EnvoyProxyImage                       = "quay.io/k0sproject/envoy-distroless"

@@ -8,6 +8,7 @@ updates:
     ignore:
       # Kubernetes
       - dependency-name: k8s.io/api
+      - dependency-name: k8s.io/apiextensions-api
       - dependency-name: k8s.io/apiextensions-apiserver
       - dependency-name: k8s.io/apimachinery
       - dependency-name: k8s.io/apiserver

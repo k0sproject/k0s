@@ -75,6 +75,7 @@
       "enabled": true,
       "matchPackageNames": [
         "k8s.io/api",
+        "k8s.io/apiextensions-api",
         "k8s.io/apiextensions-apiserver",
         "k8s.io/apimachinery",
         "k8s.io/apiserver",
@@ -94,6 +95,7 @@
         "k8s.io/endpointslice",
         "k8s.io/externaljwt",
         "k8s.io/kms",
+        "k8s.io/ktesting",
         "k8s.io/kube-aggregator",
         "k8s.io/kube-controller-manager",
         "k8s.io/kube-proxy",
