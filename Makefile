@@ -32,11 +32,15 @@ DOCKER ?= docker
 
 K0S_GO_BUILD_CACHE ?= build/cache
 
-# find evaluates left-to-right: match the dirs first, -prune them (skip their
-# entire subtree without traversing), then -o match the actual .go files. The
-# explicit -print is needed because without it find's implicit -print applies
-# to both sides of -o and would also print the pruned directory names.
-GO_SRCS := $(shell $(FIND) . \( -path "./$(K0S_GO_BUILD_CACHE)" -o -path "./inttest" \) -prune -o -type f -name "*.go" -not -name "*_test.go" -not -name "zz_generated*" -print)
+# The files that the k0s executable is built from, i.e. the Go sources plus
+# whatever they embed. Tests and their data are left out. Dotfiles are left out,
+# as Go ignores them, too. The zz_generated files and the CRDs are left out as
+# well, as the codegen targets, which are prerequisites of the executable
+# themselves, replace them. The build cache is left out, should it live in here.
+#
+# Pruning keeps find from walking the excluded directories. The explicit -print
+# keeps it from printing them as well.
+GO_SRCS := main.go $(shell $(FIND) cmd internal pkg static \( -name testdata -o -path static/_crds -o -path "$(patsubst $(CURDIR)/%,%,$(realpath $(K0S_GO_BUILD_CACHE)))" \) -prune -o -type f -not -name "*_test.go" -not -name "zz_generated*" -not -name ".*" -print)
 
 GO_CHECK_UNIT_DIRS := . ./cmd/... ./pkg/... ./internal/... ./static/... ./hack/...
 
@@ -209,7 +213,7 @@ k0s k0s.bare: TARGET_OS = linux
 k0s.exe k0s.bare.exe: TARGET_OS = windows
 
 .INTERMEDIATE: k0s.bare k0s.bare.exe
-k0s.bare.exe k0s.bare: $(GO_ENV_REQUISITES) go.sum $(codegen_targets) $(GO_SRCS) $(shell find static/manifests/calico static/manifests/windows -type f)
+k0s.bare.exe k0s.bare: $(GO_ENV_REQUISITES) go.sum $(codegen_targets) $(GO_SRCS)
 	CGO_ENABLED=$(BUILD_GO_CGO_ENABLED) CGO_CFLAGS='$(BUILD_CGO_CFLAGS)' GOOS=$(TARGET_OS) $(GO) build $(BUILD_GO_FLAGS) -ldflags='$(LD_FLAGS)' -o '$@' main.go
 
 k0s: k0s.bare
