@@ -34,6 +34,7 @@ import (
 const (
 	iptablesCommandAppend = "-A"
 	iptablesCommandDelete = "-D"
+	iptablesCommandCheck  = "-C"
 )
 
 // Keepalived is the controller for the keepalived process in the control plane load balancing
@@ -56,15 +57,15 @@ type Keepalived struct {
 	reconciler             *CPLBReconciler
 	updateCh               chan struct{}
 	reconcilerDone         chan struct{}
-	proxy                  tcpproxy.Proxy
+	proxy                  *tcpproxy.Proxy // nil unless the userspace proxy is running
 }
 
 // Init extracts the needed binaries and creates the directories
 func (k *Keepalived) Init(_ context.Context) error {
+	k.log = logrus.WithField("component", "CPLB")
 	if k.Config == nil {
 		return nil
 	}
-	k.log = logrus.WithField("component", "CPLB")
 
 	var err error
 	k.uid, err = users.LookupUID(constant.KeepalivedUser)
@@ -99,7 +100,7 @@ func (k *Keepalived) Start(ctx context.Context) error {
 		}
 	}
 
-	if !k.Config.DisableLoadBalancer && (len(k.Config.VRRPInstances) > 0 || len(k.Config.VirtualServers) > 0) {
+	if !k.Config.DisableLoadBalancer {
 		k.log.Info("Starting CPLB reconciler")
 		updateCh := make(chan struct{}, 1)
 		k.reconciler = NewCPLBReconciler(k.KubeConfigPath, k.APIPort, updateCh)
@@ -119,7 +120,6 @@ func (k *Keepalived) Start(ctx context.Context) error {
 
 	if len(k.Config.VirtualServers) > 0 {
 		k.keepalivedConfig.IPVSLoadBalancer = true
-
 	}
 
 	// In order to make the code simpler, we always create the keepalived template
@@ -147,7 +147,7 @@ func (k *Keepalived) Start(ctx context.Context) error {
 		args = append(args, "--dump-conf")
 	}
 
-	k.log.Infoln("Starting keepalived")
+	k.log.Info("Starting keepalived")
 	k.supervisor = &supervisor.Supervisor{
 		Name:    "keepalived",
 		BinPath: k.executablePath,
@@ -165,14 +165,12 @@ func (k *Keepalived) Start(ctx context.Context) error {
 			if err != nil {
 				return fmt.Errorf("failed to parse keepalived template: %w", err)
 			}
-			// With the default template at this point this generates an empty file, but not be true
-			// with user provided templates.
 			if err := k.generateTemplate(templ, k.virtualServersFilePath); err != nil {
 				return fmt.Errorf("failed to generate keepalived template: %w", err)
 			}
 			go func() {
 				defer close(reconcilerDone)
-				k.watchReconcilerUpdatesKeepalived(templ)
+				k.watchReconcilerUpdatesKeepalived(ctx, templ)
 			}()
 		} else {
 			if err := k.startReverseProxy(); err != nil {
@@ -191,6 +189,11 @@ func (k *Keepalived) Start(ctx context.Context) error {
 // Stops keepalived and cleans up the virtual IPs. This is done so that if the
 // k0s controller is stopped, it can still reach the other APIservers on the VIP
 func (k *Keepalived) Stop() error {
+	// Start returned early without starting anything.
+	if k.supervisor == nil {
+		return nil
+	}
+
 	if k.reconciler != nil {
 		k.log.Info("Stopping cplb-reconciler")
 		k.reconciler.Stop()
@@ -207,23 +210,24 @@ func (k *Keepalived) Stop() error {
 		k.log.Info("Deleting dummy interface")
 		link, err := netlink.LinkByName(dummyLinkName)
 		if err != nil {
-			if _, ok := errors.AsType[*netlink.LinkNotFoundError](err); ok {
+			if _, ok := errors.AsType[netlink.LinkNotFoundError](err); ok {
 				return nil
 			}
-			k.log.Errorf("failed to get link by name %s. Attempting to delete it anyway: %v", dummyLinkName, err)
+			k.log.WithError(err).Errorf("Failed to get link by name %s, attempting to delete it anyway", dummyLinkName)
 			link = &netlink.Dummy{
-				LinkAttrs: netlink.LinkAttrs{
-					Name: dummyLinkName,
-				},
+				Name: dummyLinkName,
 			}
 		}
 		return netlink.LinkDel(link)
 	}
+
+	// Only clean iptables rules if we are using the userspace reverse proxy
+	if k.proxy == nil {
+		return nil
+	}
 	if err := k.proxy.Close(); err != nil {
 		return fmt.Errorf("failed to close proxy: %w", err)
 	}
-
-	// Only clean iptables rules if we are using the userspace reverse proxy
 	return k.redirectToProxyIPTables(iptablesCommandDelete)
 }
 
@@ -235,9 +239,9 @@ func (k *Keepalived) configureDummy() error {
 	}
 
 	if len(vips) > 0 {
-		k.log.Infof("Creating dummy interface")
+		k.log.Info("Creating dummy interface")
 		if err := k.ensureDummyInterface(dummyLinkName); err != nil {
-			k.log.Errorf("failed to create dummy interface: %v", err)
+			k.log.WithError(err).Error("Failed to create dummy interface")
 		}
 		// If the dummy interface fails, attempt to define the addresses just
 		// in case.
@@ -254,7 +258,7 @@ func (k *Keepalived) ensureDummyInterface(linkName string) error {
 		// There are multiple reasons why the link may not be returned besides
 		// it not existing. If we don't know what failed log it and attempt to
 		// create the link anyway.
-		if _, ok := errors.AsType[*netlink.LinkNotFoundError](err); !ok {
+		if _, ok := errors.AsType[netlink.LinkNotFoundError](err); !ok {
 			k.log.WithError(err).Warnf("Failed to get link by name %s, attempting to create it anyway", linkName)
 		}
 		return k.createDummyInterface(linkName)
@@ -361,7 +365,6 @@ func (*Keepalived) getLinkAddresses(link netlink.Link) ([]netlink.Addr, []string
 func (k *Keepalived) setVirtualIPAddressLabels() error {
 	for _, vrrp := range k.Config.VRRPInstances {
 		for _, vip := range vrrp.VirtualIPs {
-			// Only set labels for IPv6 addresses
 			ipAddr, _, err := net.ParseCIDR(vip)
 			if err != nil {
 				return fmt.Errorf("failed to parse CIDR %s: %w", vip, err)
@@ -399,13 +402,14 @@ func (k *Keepalived) generateTemplate(templ *template.Template, path string) err
 }
 
 func (k *Keepalived) startReverseProxy() error {
-	k.proxy = tcpproxy.Proxy{}
+	proxy := &tcpproxy.Proxy{}
 	// We don't know how long until we get the first update, so initially we
 	// forward everything to localhost
-	k.proxy.SetRoutes(fmt.Sprintf(":%d", k.Config.UserSpaceProxyPort), []tcpproxy.Route{tcpproxy.To(fmt.Sprintf("127.0.0.1:%d", k.APIPort))})
-	if err := k.proxy.Start(); err != nil {
+	proxy.SetRoutes(fmt.Sprintf(":%d", k.Config.UserSpaceProxyPort), []tcpproxy.Route{tcpproxy.To(fmt.Sprintf("127.0.0.1:%d", k.APIPort))})
+	if err := proxy.Start(); err != nil {
 		return fmt.Errorf("failed to start proxy: %w", err)
 	}
+	k.proxy = proxy
 	return k.redirectToProxyIPTables(iptablesCommandAppend)
 }
 
@@ -413,7 +417,7 @@ func (k *Keepalived) watchReconcilerUpdatesReverseProxy(ctx context.Context) {
 	k.log.Info("Waiting for the first cplb-reconciler update")
 	select {
 	case <-ctx.Done():
-		k.log.Error("context canceled while starting the reverse proxy")
+		k.log.WithError(context.Cause(ctx)).Error("Context canceled while starting the reverse proxy")
 	case <-k.updateCh:
 	}
 	k.setProxyRoutes()
@@ -430,83 +434,129 @@ func (k *Keepalived) setProxyRoutes() {
 	}
 
 	if len(routes) == 0 {
-		k.log.Error("No API servers available, leave previous configuration")
+		k.log.Warn("No healthy API servers found, keeping the previous proxy routes")
 		return
 	}
 	k.proxy.SetRoutes(fmt.Sprintf(":%d", k.Config.UserSpaceProxyPort), routes)
 }
 
+// redirectToProxyIPTables adds or deletes the rules redirecting traffic for
+// the VIPs to the userspace proxy. Appending skips rules that already exist.
+// Errors for one VIP don't prevent processing the remaining ones.
 func (k *Keepalived) redirectToProxyIPTables(op string) error {
+	var errs []error
 	for _, vrrp := range k.Config.VRRPInstances {
 		for _, vipCIDR := range vrrp.VirtualIPs {
 			vip, _, _ := strings.Cut(vipCIDR, "/")
 			ip := net.ParseIP(vip)
 
-			cmdArgs := []string{
-				"-t", "nat", op, "PREROUTING", "-p", "tcp",
-				"-d", vip, "--dport", strconv.Itoa(k.APIPort),
-			}
-			cmdArgs = append(cmdArgs, k.proxyTarget(ip)...)
-
-			switch op {
-			case iptablesCommandAppend:
-				k.log.Infof("Adding iptables rule to redirect %s", vip)
-			case iptablesCommandDelete:
-				k.log.Infof("Deleting iptables rule to redirect %s", vip)
-			}
-
 			iptablesBin := "iptables"
 			if ip != nil && ip.To4() == nil {
 				iptablesBin = "ip6tables"
 			}
-			cmd := exec.Command(filepath.Join(k.K0sVars.BinDir, iptablesBin), cmdArgs...)
-			output, err := cmd.CombinedOutput()
+			iptablesBin = filepath.Join(k.K0sVars.BinDir, iptablesBin)
+
+			target, targetOption, targetValue := k.proxyTarget(ip)
+			rule := []string{
+				"PREROUTING", "-p", "tcp",
+				"-d", vip, "--dport", strconv.Itoa(k.APIPort),
+				"-j", target, targetOption, targetValue,
+			}
+
+			var err error
+			switch op {
+			case iptablesCommandAppend:
+				err = k.appendIPTablesRule(iptablesBin, vip, rule)
+			case iptablesCommandDelete:
+				k.log.Infof("Deleting iptables rule to redirect %s", vip)
+				err = runIPTables(iptablesBin, iptablesCommandDelete, rule)
+			default:
+				err = fmt.Errorf("unsupported iptables operation %q", op)
+			}
 			if err != nil {
-				return fmt.Errorf("failed to execute iptables command: %w, output: %s", err, output)
+				errs = append(errs, err)
 			}
 		}
+	}
+	return errors.Join(errs...)
+}
+
+func (k *Keepalived) appendIPTablesRule(iptablesBin, vip string, rule []string) error {
+	// iptables -C exits with 0 if the rule exists and 1 if it doesn't.
+	// Exit code 1 also covers unspecified errors; in that case the following -A is
+	// expected to fail and report it.
+	// More details in DIAGNOSTICS in iptables(8).
+	err := runIPTables(iptablesBin, iptablesCommandCheck, rule)
+	exitErr, isExitErr := errors.AsType[*exec.ExitError](err)
+	switch {
+	case err == nil:
+		k.log.Infof("iptables rule to redirect %s already exists", vip)
+		return nil
+	case isExitErr && exitErr.ExitCode() == 1:
+		k.log.Infof("Adding iptables rule to redirect %s", vip)
+		return runIPTables(iptablesBin, iptablesCommandAppend, rule)
+	default:
+		return err
+	}
+}
+
+func runIPTables(iptablesBin, op string, rule []string) error {
+	args := append([]string{"-t", "nat", op}, rule...)
+	output, err := exec.Command(iptablesBin, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("failed to execute %s %s: %w, output: %s", filepath.Base(iptablesBin), strings.Join(args, " "), err, output)
 	}
 	return nil
 }
 
+// proxyTarget returns the iptables target, its option and the option's value
+// used to send VIP traffic to the userspace proxy.
 // REDIRECT drops packets from interfaces without an address, such as Calico's veths.
-func (k *Keepalived) proxyTarget(vip net.IP) []string {
+func (k *Keepalived) proxyTarget(vip net.IP) (target, option, value string) {
 	port := strconv.Itoa(k.Config.UserSpaceProxyPort)
+	// Validate that the VIP and the proxy are both IPv4 or both the same address family.
+	// DNAT only rewrites the destination address in the existing packet, therefore for two
+	// different address families, the packet needs REDIRECT instead.
 	if addr := net.ParseIP(k.Address); addr != nil && vip != nil && (addr.To4() == nil) == (vip.To4() == nil) {
-		return []string{"-j", "DNAT", "--to-destination", net.JoinHostPort(k.Address, port)}
+		return "DNAT", "--to-destination", net.JoinHostPort(k.Address, port)
 	}
-	return []string{"-j", "REDIRECT", "--to-port", port}
+	return "REDIRECT", "--to-port", port
 }
 
-func (k *Keepalived) watchReconcilerUpdatesKeepalived(templ *template.Template) {
+func (k *Keepalived) watchReconcilerUpdatesKeepalived(ctx context.Context, templ *template.Template) {
 	// Wait for the supervisor to start keepalived before
 	// watching for endpoint changes
 	process := k.supervisor.GetProcess()
 	for i := 0; process == nil; i++ {
 		if i > 3 {
-			k.log.Error("failed to start keepalived, supervisor process is nil")
+			k.log.Error("Failed to start keepalived, supervisor process is nil")
 			return
 		}
 		k.log.Info("Waiting for keepalived to start")
-		time.Sleep(5 * time.Second)
+		select {
+		case <-ctx.Done():
+			k.log.WithError(context.Cause(ctx)).Info("Stopped waiting for keepalived to start")
+			return
+		case <-time.After(5 * time.Second):
+		}
 		process = k.supervisor.GetProcess()
 	}
 
-	k.log.Info("started watching cplb-reconciler updates")
+	k.log.Info("Started watching cplb-reconciler updates")
 	for range k.updateCh {
 		k.keepalivedConfig.RealServers = k.reconciler.GetIPs()
-		k.log.Infof("cplb-reconciler update, got %s", k.keepalivedConfig.RealServers)
+		k.log.Infof("Got cplb-reconciler update: %s", k.keepalivedConfig.RealServers)
 		if err := k.generateTemplate(templ, k.virtualServersFilePath); err != nil {
-			k.log.Errorf("failed to generate keepalived template: %v", err)
+			k.log.WithError(err).Error("Failed to generate keepalived template")
 			continue
 		}
 
 		process := k.supervisor.GetProcess()
 		if err := process.Signal(syscall.SIGHUP); err != nil {
-			k.log.Errorf("failed to send SIGHUP to keepalived: %v", err)
+			k.log.WithError(err).Error("Failed to send SIGHUP to keepalived")
 		}
 	}
-	k.log.Info("stopped watching cplb-reconciler updates")
+	k.log.Info("Stopped watching cplb-reconciler updates")
 }
 
 // escapeSingleQuotes escapes single quotes in a string for use in the keepalived
@@ -530,8 +580,6 @@ func (k *Keepalived) getTemplate(path string, defaultTempl string, name string) 
 
 // keepalivedConfig contains all the information required by the
 // KeepalivedConfigTemplate.
-// Right now this struct doesn't make sense right now but we need this for the
-// future virtual_server support.
 type keepalivedConfig struct {
 	VRRPInstances    []k0sAPI.VRRPInstance
 	VirtualServers   []k0sAPI.VirtualServer

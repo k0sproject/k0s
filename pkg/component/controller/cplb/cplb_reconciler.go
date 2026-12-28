@@ -220,7 +220,7 @@ func (r *CPLBReconciler) newHealthChecker(ctx context.Context, restConfig *rest.
 			healthy: true,
 			cancel:  cancel,
 		}
-		r.updateCh <- struct{}{}
+		notify(r.updateCh)
 		return hc
 	}
 
@@ -257,7 +257,9 @@ func (hc *healthChecker) runHealthCheck(ctx context.Context, addr string, c <-ch
 		select {
 		case <-ctx.Done():
 			hc.log.Infof("Stopping healthchecker for %q", addr)
+			hc.mu.Lock()
 			hc.healthy = false
+			hc.mu.Unlock()
 			return
 		case <-c:
 			result := hc.healthCheckFn(ctx)
@@ -266,13 +268,13 @@ func (hc *healthChecker) runHealthCheck(ctx context.Context, addr string, c <-ch
 				if hc.healthy {
 					hc.log.Infof("Health check failed, %q became inactive", addr)
 					hc.healthy = false
-					hc.updateCh <- struct{}{}
+					notify(hc.updateCh)
 				}
 			} else {
 				if !hc.healthy {
 					hc.log.Infof("Health check succeeded, %q became active", addr)
 					hc.healthy = true
-					hc.updateCh <- struct{}{}
+					notify(hc.updateCh)
 				}
 			}
 			hc.mu.Unlock()
@@ -283,4 +285,11 @@ func (hc *healthChecker) runHealthCheck(ctx context.Context, addr string, c <-ch
 // restResult is an interface to abstract rest.Result for testing purposes
 type restResult interface {
 	Error() error
+}
+
+func notify(ch chan<- struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
 }
