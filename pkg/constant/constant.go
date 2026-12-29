@@ -74,7 +74,7 @@ const (
 	MetricsImage                          = "quay.io/k0sproject/metrics-server"
 	MetricsImageVersion                   = "v0.9.1-k0s.1"
 	KubePauseContainerImage               = "quay.io/k0sproject/pause"
-	KubePauseContainerImageVersion        = "3.10.2-0"
+	KubePauseContainerImageVersion        = "3.10.2-k0s.1"
 	KubePauseWindowsContainerImage        = "registry.k8s.io/pause"
 	KubePauseWindowsContainerImageVersion = "3.10.2"
 	KubeProxyImage                        = "quay.io/k0sproject/kube-proxy"
