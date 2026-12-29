@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"net"
 	"path"
 	"path/filepath"
 	"strings"
@@ -74,7 +75,7 @@ type calicoNodeConfig struct {
 	ServiceCIDRIPv4 string
 	ClusterCIDRIPv4 string
 	ClusterCIDRIPv6 string
-	ClusterDNSIP    string
+	ClusterDNSIPs   []net.IP
 }
 
 type calicoClusterConfig struct {
@@ -101,7 +102,7 @@ type calicoClusterConfig struct {
 
 // NewCalico creates new Calico reconciler component
 func NewCalico(nodeConfig *v1beta1.ClusterConfig, manifestsDir string, hasWindowsNodes func() (*bool, <-chan struct{})) (*Calico, error) {
-	dnsAddress, err := nodeConfig.Spec.Network.DNSAddress(nodeConfig.Spec.PrimaryAddressFamily())
+	dnsAddresses, err := nodeConfig.Spec.Network.DNSAddresses(nodeConfig.Spec.PrimaryAddressFamily())
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +115,7 @@ func NewCalico(nodeConfig *v1beta1.ClusterConfig, manifestsDir string, hasWindow
 	calicoNodeConfig := calicoNodeConfig{
 		APIServer:       apiServer,
 		ServiceCIDRIPv4: nodeConfig.Spec.Network.ServiceCIDR,
-		ClusterDNSIP:    dnsAddress,
+		ClusterDNSIPs:   dnsAddresses,
 	}
 	primaryAddressFamily := nodeConfig.Spec.PrimaryAddressFamily()
 	if nodeConfig.Spec.Network.DualStack.Enabled {
