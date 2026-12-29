@@ -259,16 +259,19 @@ jobs:
           key: "build-k0s-linux-arm-embedded-bins-${{ hashFiles('embedded-bins/**/*') }}"
           path: embedded-bins/staging/linux/bin/
 
-      - name: Cache Go cache
+      # Pull requests only restore the Go cache and the image bundle. A cache
+      # saved by a pull request can't be restored by any other pull request, and
+      # it takes up space that the caches of the base branches need.
+      - name: Restore Go cache
         id: cache-gocache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: "build-k0s-linux-arm-gocache-go${{ env.GO_VERSION }}-${{ github.sha }}"
           restore-keys: "build-k0s-linux-arm-gocache-go${{ env.GO_VERSION }}-"
           path: build/cache/go/build
 
       - name: Prepare Go cache
-        if: steps.cache-gocache.outputs.cache-hit
+        if: github.event_name != 'pull_request' && steps.cache-gocache.outputs.cache-hit
         run: |
           touch -t "$(TZ=UTC+24 date +%Y%m%d%H%M.%S)" build/cache/_cache_sentinel
           find build/cache/go/build -type f \( -name '*-a' -o -name '*-d' \) -exec touch -r build/cache/_cache_sentinel {} +
@@ -299,9 +302,9 @@ jobs:
       - name: Create airgap image list
         run: make airgap-images-linux-arm.txt
 
-      - name: Cache airgap image bundle
+      - name: Restore airgap image bundle
         id: cache-airgap-image-bundle
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: airgap-image-bundle-linux-arm-${{ hashFiles('Makefile', 'airgap-images-linux-arm.txt', 'cmd/airgap/*', 'pkg/airgap/*') }}
           path: |
@@ -312,6 +315,15 @@ jobs:
         if: steps.cache-airgap-image-bundle.outputs.cache-hit != 'true'
         run: make airgap-image-bundle-linux-arm.tar
 
+      - name: Save airgap image bundle
+        if: github.event_name != 'pull_request' && steps.cache-airgap-image-bundle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.cache-airgap-image-bundle.outputs.cache-primary-key }}
+          path: |
+            airgap-images-linux-arm.txt
+            airgap-image-bundle-linux-arm.tar
+
       - name: Upload airgap bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -319,9 +331,16 @@ jobs:
           path: airgap-image-bundle-linux-arm.tar
 
       - name: Trim Go cache
-        if: steps.cache-gocache.outputs.cache-hit
+        if: github.event_name != 'pull_request' && steps.cache-gocache.outputs.cache-hit
         run: |
           find build/cache/go/build -type f \( -name '*-a' -o -name '*-d' \) -not -newer build/cache/_cache_sentinel -delete
+
+      - name: Save Go cache
+        if: github.event_name != 'pull_request' && steps.cache-gocache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.cache-gocache.outputs.cache-primary-key }}
+          path: build/cache/go/build
 
   # TODO We probably want to separate the smoketest into a separate callable workflow which we can call from the build step
   # This way we could actually fully parallelize the build and smoketest steps. Currently we are limited by the fact that

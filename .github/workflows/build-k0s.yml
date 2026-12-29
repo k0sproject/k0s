@@ -74,16 +74,19 @@ jobs:
           key: "build-k0s-${{ inputs.target-os }}-${{ inputs.target-arch }}-embedded-bins-${{ hashFiles('embedded-bins/**/*') }}"
           path: embedded-bins/staging/${{ inputs.target-os }}/bin/
 
-      - name: "Cache :: Go cache"
+      # Pull requests only restore the Go cache. A cache saved by a pull request
+      # can't be restored by any other pull request, and it takes up space that
+      # the caches of the base branches need.
+      - name: "Cache :: Go cache :: Restore"
         id: cache-gocache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: "build-k0s-${{ inputs.target-os }}-${{ inputs.target-arch }}-gocache-go${{ env.GO_VERSION }}-${{ github.sha }}"
           restore-keys: "build-k0s-${{ inputs.target-os }}-${{ inputs.target-arch }}-gocache-go${{ env.GO_VERSION }}-"
           path: build/cache/go/build
 
       - name: "Cache :: Go cache :: Prepare"
-        if: steps.cache-gocache.outputs.cache-hit
+        if: github.event_name != 'pull_request' && steps.cache-gocache.outputs.cache-hit
         run: |
           touch -t "$(TZ=UTC+24 date +%Y%m%d%H%M.%S)" build/cache/_cache_sentinel
           find build/cache/go/build -type f \( -name '*-a' -o -name '*-d' \) -exec touch -r build/cache/_cache_sentinel {} +
@@ -157,6 +160,13 @@ jobs:
           path: ${{ steps.build-ipv6-test-image-list.outputs.file-name }}
 
       - name: "Cache :: Go cache :: Trim"
-        if: steps.cache-gocache.outputs.cache-hit
+        if: github.event_name != 'pull_request' && steps.cache-gocache.outputs.cache-hit
         run: |
           find build/cache/go/build -type f \( -name '*-a' -o -name '*-d' \) -not -newer build/cache/_cache_sentinel -delete
+
+      - name: "Cache :: Go cache :: Save"
+        if: github.event_name != 'pull_request' && steps.cache-gocache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.cache-gocache.outputs.cache-primary-key }}
+          path: build/cache/go/build

@@ -67,9 +67,12 @@ jobs:
         run: |
           printf 'cache-key=build-%s-image-bundle-%s-%s\n' "$IMAGE_BUNDLE_NAME" "$IMAGE_BUNDLE_PLATFORM" "$HASH_VALUE" >>"$GITHUB_OUTPUT"
 
-      - name: "Cache :: Image bundle"
+      # Pull requests only restore the image bundle. A cache saved by a pull
+      # request can't be restored by any other pull request, and it takes up
+      # space that the caches of the base branches need.
+      - name: "Cache :: Image bundle :: Restore"
         id: cache-image-bundle
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.cache-image-bundle-calc-key.outputs.cache-key }}
           path: ${{ inputs.image-bundle-name }}-image-bundle-${{ inputs.image-bundle-platform }}.tar
@@ -83,6 +86,13 @@ jobs:
           chmod +x k0s
           make --touch k0s "$IMAGE_BUNDLE_NAME-images-$IMAGE_BUNDLE_PLATFORM.txt"
           make "$IMAGE_BUNDLE_NAME-image-bundle-$IMAGE_BUNDLE_PLATFORM.tar"
+
+      - name: "Cache :: Image bundle :: Save"
+        if: github.event_name != 'pull_request' && steps.cache-image-bundle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.cache-image-bundle.outputs.cache-primary-key }}
+          path: ${{ inputs.image-bundle-name }}-image-bundle-${{ inputs.image-bundle-platform }}.tar
 
       - name: "Upload :: Image bundle"
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
