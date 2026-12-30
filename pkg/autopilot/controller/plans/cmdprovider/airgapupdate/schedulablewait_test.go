@@ -359,6 +359,7 @@ func TestSchedulableWait(t *testing.T) {
 			provider := NewAirgapUpdatePlanCommandProvider(
 				logrus.NewEntry(logrus.StandardLogger()),
 				client,
+				client,
 				map[string]apdel.ControllerDelegate{
 					"controller": apdel.ControlNodeControllerDelegate(),
 					"worker":     apdel.NodeControllerDelegate(),

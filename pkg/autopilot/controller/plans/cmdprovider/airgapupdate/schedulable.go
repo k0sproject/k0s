@@ -23,6 +23,17 @@ func (aup *airgapupdate) Schedulable(ctx context.Context, planID string, cmd apv
 	logger := aup.logger.WithField("state", "schedulable")
 	logger.Info("Processing")
 
+	if delegate, ok := aup.controllerDelegateMap["worker"]; ok {
+		recovered, err := appku.ReconcilePendingSignaledTargets(ctx, aup.apiReader, logger, planID, *status, delegate, status.AirgapUpdate.Workers)
+		if err != nil {
+			logger.WithError(err).Warn("Unable to check pending signal nodes, retrying")
+			return status.State, true, nil
+		}
+		if recovered {
+			return appc.PlanSchedulableWait, false, nil
+		}
+	}
+
 	// Once in 'Schedulable', we find the first signal node in 'PendingSignal'. If there
 	// are no other candidates, we're considered done.
 	//

@@ -25,6 +25,7 @@ const (
 type airgapupdate struct {
 	logger                *logrus.Entry
 	client                crcli.Client
+	apiReader             crcli.Reader
 	controllerDelegateMap apdel.ControllerDelegateMap
 	excludedFromPlans     map[string]struct{}
 	cf                    kubernetes.ClientFactoryInterface
@@ -32,15 +33,19 @@ type airgapupdate struct {
 
 var _ appc.PlanCommandProvider = (*airgapupdate)(nil)
 
-func NewAirgapUpdatePlanCommandProvider(logger *logrus.Entry, client crcli.Client, dm apdel.ControllerDelegateMap, cf kubernetes.ClientFactoryInterface, excludeFromPlans []string) appc.PlanCommandProvider {
+func NewAirgapUpdatePlanCommandProvider(logger *logrus.Entry, client crcli.Client, apiReader crcli.Reader, dm apdel.ControllerDelegateMap, cf kubernetes.ClientFactoryInterface, excludeFromPlans []string) appc.PlanCommandProvider {
 	excludedFromPlans := make(map[string]struct{})
 	for _, excluded := range excludeFromPlans {
 		excludedFromPlans[excluded] = struct{}{}
+	}
+	if apiReader == nil {
+		apiReader = client
 	}
 
 	return &airgapupdate{
 		logger:                logger.WithField("command", "airgapupdate"),
 		client:                client,
+		apiReader:             apiReader,
 		controllerDelegateMap: dm,
 		cf:                    cf,
 		excludedFromPlans:     excludedFromPlans,

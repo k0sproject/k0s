@@ -13,6 +13,8 @@ import (
 	apv1beta2 "github.com/k0sproject/k0s/pkg/apis/autopilot/v1beta2"
 	apdel "github.com/k0sproject/k0s/pkg/autopilot/controller/delegate"
 	appc "github.com/k0sproject/k0s/pkg/autopilot/controller/plans/core"
+	apsigcomm "github.com/k0sproject/k0s/pkg/autopilot/controller/signal/common"
+	apsigv2 "github.com/k0sproject/k0s/pkg/autopilot/signaling/v2"
 	apscheme "github.com/k0sproject/k0s/pkg/client/clientset/scheme"
 
 	corev1 "k8s.io/api/core/v1"
@@ -232,6 +234,7 @@ func TestSchedulable(t *testing.T) {
 			provider := NewK0sUpdatePlanCommandProvider(
 				logrus.NewEntry(logrus.StandardLogger()),
 				client,
+				client,
 				map[string]apdel.ControllerDelegate{
 					"controller": apdel.ControlNodeControllerDelegate(),
 					"worker":     apdel.NodeControllerDelegate(),
@@ -252,4 +255,327 @@ func TestSchedulable(t *testing.T) {
 
 		})
 	}
+}
+
+func TestSchedulableRecoversAlreadySignaledNode(t *testing.T) {
+	scheme := apimruntime.NewScheme()
+	assert.NoError(t, apscheme.AddToScheme(scheme))
+	assert.NoError(t, corev1.AddToScheme(scheme))
+
+	cmdID := 123
+	existingSignal := apsigv2.SignalData{
+		PlanID:  "id123",
+		Created: "2026-01-01T00:00:00Z",
+		Command: apsigv2.Command{
+			ID: &cmdID,
+			K0sUpdate: &apsigv2.CommandK0sUpdate{
+				URL:     "https://k0s.example.com/downloads/k0s-v99.99.99-theOS-theArch",
+				Version: "v99.99.99",
+				Sha256:  "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+			},
+		},
+		Status: &apsigv2.Status{
+			Status:    apsigcomm.Downloading,
+			Timestamp: "2026-01-01T00:00:01Z",
+		},
+	}
+	existingAnnotations := map[string]string{}
+	assert.NoError(t, existingSignal.Marshal(existingAnnotations))
+
+	t.Run("ControllerAlreadySignaled", func(t *testing.T) {
+		ctrl0 := &apv1beta2.ControlNode{
+			TypeMeta: metav1.TypeMeta{Kind: "ControlNode", APIVersion: "autopilot.k0sproject.io/v1beta2"},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:        "controller0",
+				Labels:      map[string]string{corev1.LabelOSStable: "theOS", corev1.LabelArchStable: "theArch"},
+				Annotations: existingAnnotations,
+			},
+		}
+		ctrl1 := &apv1beta2.ControlNode{
+			TypeMeta: metav1.TypeMeta{Kind: "ControlNode", APIVersion: "autopilot.k0sproject.io/v1beta2"},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "controller1",
+				Labels: map[string]string{corev1.LabelOSStable: "theOS", corev1.LabelArchStable: "theArch"},
+			},
+		}
+
+		client := fake.NewClientBuilder().WithObjects(ctrl0, ctrl1).WithScheme(scheme).Build()
+		provider := NewK0sUpdatePlanCommandProvider(
+			logrus.NewEntry(logrus.StandardLogger()),
+			client,
+			client,
+			map[string]apdel.ControllerDelegate{
+				"controller": apdel.ControlNodeControllerDelegate(),
+				"worker":     apdel.NodeControllerDelegate(),
+			},
+			testutil.NewFakeClientFactory(),
+			[]string{},
+		)
+
+		cmd := apv1beta2.PlanCommand{
+			K0sUpdate: &apv1beta2.PlanCommandK0sUpdate{
+				Version: "v99.99.99",
+				Platforms: apv1beta2.PlanPlatformResourceURLMap{
+					"theOS-theArch": {
+						URL:    "https://k0s.example.com/downloads/k0s-v99.99.99-theOS-theArch",
+						Sha256: "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+					},
+				},
+			},
+		}
+		status := apv1beta2.PlanCommandStatus{
+			ID:    cmdID,
+			State: appc.PlanSchedulable,
+			K0sUpdate: &apv1beta2.PlanCommandK0sUpdateStatus{
+				Controllers: []apv1beta2.PlanCommandTargetStatus{
+					apv1beta2.NewPlanCommandTargetStatus("controller0", appc.SignalPending),
+					apv1beta2.NewPlanCommandTargetStatus("controller1", appc.SignalPending),
+				},
+			},
+		}
+
+		nextState, retry, err := provider.Schedulable(t.Context(), "id123", cmd, &status)
+		assert.NoError(t, err)
+		assert.False(t, retry)
+		assert.Equal(t, appc.PlanSchedulableWait, nextState)
+		assert.Equal(t, appc.SignalSent, status.K0sUpdate.Controllers[0].State)
+		assert.Equal(t, appc.SignalPending, status.K0sUpdate.Controllers[1].State)
+
+		var gotCtrl0, gotCtrl1 apv1beta2.ControlNode
+		assert.NoError(t, client.Get(t.Context(), crcli.ObjectKey{Name: "controller0"}, &gotCtrl0))
+		assert.NoError(t, client.Get(t.Context(), crcli.ObjectKey{Name: "controller1"}, &gotCtrl1))
+		assert.False(t, apsigv2.IsSignalingPresent(gotCtrl1.GetAnnotations()), "controller1 must not be signaled")
+		var gotSignal apsigv2.SignalData
+		assert.NoError(t, gotSignal.Unmarshal(gotCtrl0.GetAnnotations()))
+		if assert.NotNil(t, gotSignal.Status, "controller0 status must not be overwritten") {
+			assert.Equal(t, apsigcomm.Downloading, gotSignal.Status.Status)
+		}
+	})
+
+	t.Run("WorkerAlreadySignaled", func(t *testing.T) {
+		worker0 := &corev1.Node{
+			TypeMeta: metav1.TypeMeta{Kind: "Node", APIVersion: "v1"},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:        "worker0",
+				Labels:      map[string]string{corev1.LabelOSStable: "theOS", corev1.LabelArchStable: "theArch"},
+				Annotations: existingAnnotations,
+			},
+			Status: corev1.NodeStatus{
+				Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}},
+			},
+		}
+		worker1 := &corev1.Node{
+			TypeMeta: metav1.TypeMeta{Kind: "Node", APIVersion: "v1"},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "worker1",
+				Labels: map[string]string{corev1.LabelOSStable: "theOS", corev1.LabelArchStable: "theArch"},
+			},
+			Status: corev1.NodeStatus{
+				Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}},
+			},
+		}
+
+		client := fake.NewClientBuilder().WithObjects(worker0, worker1).WithScheme(scheme).Build()
+		provider := NewK0sUpdatePlanCommandProvider(
+			logrus.NewEntry(logrus.StandardLogger()),
+			client,
+			client,
+			map[string]apdel.ControllerDelegate{
+				"controller": apdel.ControlNodeControllerDelegate(),
+				"worker":     apdel.NodeControllerDelegate(),
+			},
+			testutil.NewFakeClientFactory(),
+			[]string{},
+		)
+
+		cmd := apv1beta2.PlanCommand{
+			K0sUpdate: &apv1beta2.PlanCommandK0sUpdate{
+				Version: "v99.99.99",
+				Platforms: apv1beta2.PlanPlatformResourceURLMap{
+					"theOS-theArch": {
+						URL:    "https://k0s.example.com/downloads/k0s-v99.99.99-theOS-theArch",
+						Sha256: "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+					},
+				},
+			},
+		}
+		status := apv1beta2.PlanCommandStatus{
+			ID:    cmdID,
+			State: appc.PlanSchedulable,
+			K0sUpdate: &apv1beta2.PlanCommandK0sUpdateStatus{
+				Workers: []apv1beta2.PlanCommandTargetStatus{
+					apv1beta2.NewPlanCommandTargetStatus("worker0", appc.SignalPending),
+					apv1beta2.NewPlanCommandTargetStatus("worker1", appc.SignalPending),
+				},
+			},
+		}
+
+		nextState, retry, err := provider.Schedulable(t.Context(), "id123", cmd, &status)
+		assert.NoError(t, err)
+		assert.False(t, retry)
+		assert.Equal(t, appc.PlanSchedulableWait, nextState)
+		assert.Equal(t, appc.SignalSent, status.K0sUpdate.Workers[0].State)
+		assert.Equal(t, appc.SignalPending, status.K0sUpdate.Workers[1].State)
+
+		var gotWorker0, gotWorker1 corev1.Node
+		assert.NoError(t, client.Get(t.Context(), crcli.ObjectKey{Name: "worker0"}, &gotWorker0))
+		assert.NoError(t, client.Get(t.Context(), crcli.ObjectKey{Name: "worker1"}, &gotWorker1))
+		assert.False(t, apsigv2.IsSignalingPresent(gotWorker1.GetAnnotations()), "worker1 must not be signaled")
+		var gotSignal apsigv2.SignalData
+		assert.NoError(t, gotSignal.Unmarshal(gotWorker0.GetAnnotations()))
+		if assert.NotNil(t, gotSignal.Status, "worker0 status must not be overwritten") {
+			assert.Equal(t, apsigcomm.Downloading, gotSignal.Status.Status)
+		}
+	})
+
+	t.Run("TransientGetErrorRetriesWithoutSignaling", func(t *testing.T) {
+		ctrl0 := &apv1beta2.ControlNode{
+			TypeMeta: metav1.TypeMeta{Kind: "ControlNode", APIVersion: "autopilot.k0sproject.io/v1beta2"},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:        "controller0",
+				Labels:      map[string]string{corev1.LabelOSStable: "theOS", corev1.LabelArchStable: "theArch"},
+				Annotations: existingAnnotations,
+			},
+		}
+		ctrl1 := &apv1beta2.ControlNode{
+			TypeMeta: metav1.TypeMeta{Kind: "ControlNode", APIVersion: "autopilot.k0sproject.io/v1beta2"},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "controller1",
+				Labels: map[string]string{corev1.LabelOSStable: "theOS", corev1.LabelArchStable: "theArch"},
+			},
+		}
+
+		var failGet atomic.Bool
+		failGet.Store(true)
+		client := fake.NewClientBuilder().
+			WithObjects(ctrl0, ctrl1).
+			WithScheme(scheme).
+			WithInterceptorFuncs(interceptor.Funcs{
+				Get: func(ctx context.Context, c crcli.WithWatch, key crcli.ObjectKey, obj crcli.Object, opts ...crcli.GetOption) error {
+					if failGet.Load() && key.Name == "controller0" {
+						return errors.New("transient apiserver error")
+					}
+					return c.Get(ctx, key, obj, opts...)
+				},
+			}).
+			Build()
+
+		provider := NewK0sUpdatePlanCommandProvider(
+			logrus.NewEntry(logrus.StandardLogger()),
+			client,
+			client,
+			map[string]apdel.ControllerDelegate{
+				"controller": apdel.ControlNodeControllerDelegate(),
+				"worker":     apdel.NodeControllerDelegate(),
+			},
+			testutil.NewFakeClientFactory(),
+			[]string{},
+		)
+
+		cmd := apv1beta2.PlanCommand{
+			K0sUpdate: &apv1beta2.PlanCommandK0sUpdate{
+				Version: "v99.99.99",
+				Platforms: apv1beta2.PlanPlatformResourceURLMap{
+					"theOS-theArch": {
+						URL:    "https://k0s.example.com/downloads/k0s-v99.99.99-theOS-theArch",
+						Sha256: "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+					},
+				},
+			},
+		}
+		status := apv1beta2.PlanCommandStatus{
+			ID:    cmdID,
+			State: appc.PlanSchedulable,
+			K0sUpdate: &apv1beta2.PlanCommandK0sUpdateStatus{
+				Controllers: []apv1beta2.PlanCommandTargetStatus{
+					apv1beta2.NewPlanCommandTargetStatus("controller0", appc.SignalPending),
+					apv1beta2.NewPlanCommandTargetStatus("controller1", appc.SignalPending),
+				},
+			},
+		}
+
+		nextState, retry, err := provider.Schedulable(t.Context(), "id123", cmd, &status)
+		assert.NoError(t, err)
+		assert.True(t, retry)
+		assert.Equal(t, appc.PlanSchedulable, nextState)
+		assert.Equal(t, appc.SignalPending, status.K0sUpdate.Controllers[0].State)
+		assert.Equal(t, appc.SignalPending, status.K0sUpdate.Controllers[1].State)
+
+		failGet.Store(false)
+		var gotCtrl1 apv1beta2.ControlNode
+		assert.NoError(t, client.Get(t.Context(), crcli.ObjectKey{Name: "controller1"}, &gotCtrl1))
+		assert.False(t, apsigv2.IsSignalingPresent(gotCtrl1.GetAnnotations()), "controller1 must not be signaled on transient Get error")
+	})
+
+	t.Run("StaleCacheReadsFromAPIReader", func(t *testing.T) {
+		staleCtrl0 := &apv1beta2.ControlNode{
+			TypeMeta: metav1.TypeMeta{Kind: "ControlNode", APIVersion: "autopilot.k0sproject.io/v1beta2"},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "controller0",
+				Labels: map[string]string{corev1.LabelOSStable: "theOS", corev1.LabelArchStable: "theArch"},
+			},
+		}
+		liveCtrl0 := staleCtrl0.DeepCopy()
+		liveCtrl0.Annotations = existingAnnotations
+
+		ctrl1 := &apv1beta2.ControlNode{
+			TypeMeta: metav1.TypeMeta{Kind: "ControlNode", APIVersion: "autopilot.k0sproject.io/v1beta2"},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "controller1",
+				Labels: map[string]string{corev1.LabelOSStable: "theOS", corev1.LabelArchStable: "theArch"},
+			},
+		}
+
+		cachedClient := fake.NewClientBuilder().WithObjects(staleCtrl0, ctrl1).WithScheme(scheme).Build()
+		apiReader := fake.NewClientBuilder().WithObjects(liveCtrl0, ctrl1.DeepCopy()).WithScheme(scheme).Build()
+
+		provider := NewK0sUpdatePlanCommandProvider(
+			logrus.NewEntry(logrus.StandardLogger()),
+			cachedClient,
+			apiReader,
+			map[string]apdel.ControllerDelegate{
+				"controller": apdel.ControlNodeControllerDelegate(),
+				"worker":     apdel.NodeControllerDelegate(),
+			},
+			testutil.NewFakeClientFactory(),
+			[]string{},
+		)
+
+		cmd := apv1beta2.PlanCommand{
+			K0sUpdate: &apv1beta2.PlanCommandK0sUpdate{
+				Version: "v99.99.99",
+				Platforms: apv1beta2.PlanPlatformResourceURLMap{
+					"theOS-theArch": {
+						URL:    "https://k0s.example.com/downloads/k0s-v99.99.99-theOS-theArch",
+						Sha256: "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+					},
+				},
+			},
+		}
+		status := apv1beta2.PlanCommandStatus{
+			ID:    cmdID,
+			State: appc.PlanSchedulable,
+			K0sUpdate: &apv1beta2.PlanCommandK0sUpdateStatus{
+				Controllers: []apv1beta2.PlanCommandTargetStatus{
+					apv1beta2.NewPlanCommandTargetStatus("controller0", appc.SignalPending),
+					apv1beta2.NewPlanCommandTargetStatus("controller1", appc.SignalPending),
+				},
+			},
+		}
+
+		nextState, retry, err := provider.Schedulable(t.Context(), "id123", cmd, &status)
+		assert.NoError(t, err)
+		assert.False(t, retry)
+		assert.Equal(t, appc.PlanSchedulableWait, nextState)
+		assert.Equal(t, appc.SignalSent, status.K0sUpdate.Controllers[0].State)
+		assert.Equal(t, appc.SignalPending, status.K0sUpdate.Controllers[1].State)
+
+		var gotCtrl0 apv1beta2.ControlNode
+		assert.NoError(t, cachedClient.Get(t.Context(), crcli.ObjectKey{Name: "controller0"}, &gotCtrl0))
+		assert.False(t, apsigv2.IsSignalingPresent(gotCtrl0.GetAnnotations()), "controller0 must not be re-signaled via cachedClient when apiReader sees it already signaled")
+
+		var gotCtrl1 apv1beta2.ControlNode
+		assert.NoError(t, cachedClient.Get(t.Context(), crcli.ObjectKey{Name: "controller1"}, &gotCtrl1))
+		assert.False(t, apsigv2.IsSignalingPresent(gotCtrl1.GetAnnotations()), "controller1 must not be signaled when apiReader sees controller0 already signaled")
+	})
 }

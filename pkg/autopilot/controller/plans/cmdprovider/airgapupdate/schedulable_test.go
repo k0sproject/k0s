@@ -4,12 +4,17 @@
 package airgapupdate
 
 import (
+	"context"
+	"errors"
+	"sync/atomic"
 	"testing"
 
 	"github.com/k0sproject/k0s/internal/testutil"
 	apv1beta2 "github.com/k0sproject/k0s/pkg/apis/autopilot/v1beta2"
 	apdel "github.com/k0sproject/k0s/pkg/autopilot/controller/delegate"
 	appc "github.com/k0sproject/k0s/pkg/autopilot/controller/plans/core"
+	apsigcomm "github.com/k0sproject/k0s/pkg/autopilot/controller/signal/common"
+	apsigv2 "github.com/k0sproject/k0s/pkg/autopilot/signaling/v2"
 	apscheme "github.com/k0sproject/k0s/pkg/client/clientset/scheme"
 
 	"github.com/google/go-cmp/cmp"
@@ -21,6 +26,7 @@ import (
 	apimruntime "k8s.io/apimachinery/pkg/runtime"
 	crcli "sigs.k8s.io/controller-runtime/pkg/client"
 	crfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 // TestSchedulable tests the reconcile function of the `scheduleable` controller.
@@ -145,6 +151,7 @@ func TestSchedulable(t *testing.T) {
 			provider := NewAirgapUpdatePlanCommandProvider(
 				logrus.NewEntry(logrus.StandardLogger()),
 				client,
+				client,
 				map[string]apdel.ControllerDelegate{
 					"worker": apdel.NodeControllerDelegate(),
 				},
@@ -161,4 +168,224 @@ func TestSchedulable(t *testing.T) {
 			assert.True(t, cmp.Equal(test.expectedPlanStatusWorkers, test.status.AirgapUpdate.Workers, cmpopts.IgnoreFields(apv1beta2.PlanCommandTargetStatus{}, "LastUpdatedTimestamp")))
 		})
 	}
+}
+
+func TestSchedulableRecoversAlreadySignaledWorker(t *testing.T) {
+	scheme := apimruntime.NewScheme()
+	assert.NoError(t, apscheme.AddToScheme(scheme))
+	assert.NoError(t, corev1.AddToScheme(scheme))
+
+	cmdID := 123
+	existingSignal := apsigv2.SignalData{
+		PlanID:  "id123",
+		Created: "2026-01-01T00:00:00Z",
+		Command: apsigv2.Command{
+			ID: &cmdID,
+			AirgapUpdate: &apsigv2.CommandAirgapUpdate{
+				URL:     "https://k0s.example.com/downloads/k0s-v99.99.99-theOS-theArch",
+				Version: "v99.99.99",
+				Sha256:  "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+			},
+		},
+		Status: &apsigv2.Status{
+			Status:    apsigcomm.Downloading,
+			Timestamp: "2026-01-01T00:00:01Z",
+		},
+	}
+	existingAnnotations := map[string]string{}
+	assert.NoError(t, existingSignal.Marshal(existingAnnotations))
+
+	worker0 := &corev1.Node{
+		TypeMeta: metav1.TypeMeta{Kind: "Node", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "worker0",
+			Labels:      map[string]string{corev1.LabelOSStable: "theOS", corev1.LabelArchStable: "theArch"},
+			Annotations: existingAnnotations,
+		},
+	}
+	worker1 := &corev1.Node{
+		TypeMeta: metav1.TypeMeta{Kind: "Node", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   "worker1",
+			Labels: map[string]string{corev1.LabelOSStable: "theOS", corev1.LabelArchStable: "theArch"},
+		},
+	}
+
+	client := crfake.NewClientBuilder().WithObjects(worker0, worker1).WithScheme(scheme).Build()
+	provider := NewAirgapUpdatePlanCommandProvider(
+		logrus.NewEntry(logrus.StandardLogger()),
+		client,
+		client,
+		map[string]apdel.ControllerDelegate{
+			"worker": apdel.NodeControllerDelegate(),
+		},
+		testutil.NewFakeClientFactory(),
+		[]string{},
+	)
+
+	cmd := apv1beta2.PlanCommand{
+		AirgapUpdate: &apv1beta2.PlanCommandAirgapUpdate{
+			Version: "v99.99.99",
+			Platforms: apv1beta2.PlanPlatformResourceURLMap{
+				"theOS-theArch": {
+					URL:    "https://k0s.example.com/downloads/k0s-v99.99.99-theOS-theArch",
+					Sha256: "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+				},
+			},
+		},
+	}
+	status := apv1beta2.PlanCommandStatus{
+		ID:    cmdID,
+		State: appc.PlanSchedulable,
+		AirgapUpdate: &apv1beta2.PlanCommandAirgapUpdateStatus{
+			Workers: []apv1beta2.PlanCommandTargetStatus{
+				apv1beta2.NewPlanCommandTargetStatus("worker0", appc.SignalPending),
+				apv1beta2.NewPlanCommandTargetStatus("worker1", appc.SignalPending),
+			},
+		},
+	}
+
+	nextState, retry, err := provider.Schedulable(t.Context(), "id123", cmd, &status)
+	assert.NoError(t, err)
+	assert.False(t, retry)
+	assert.Equal(t, appc.PlanSchedulableWait, nextState)
+	assert.Equal(t, appc.SignalSent, status.AirgapUpdate.Workers[0].State)
+	assert.Equal(t, appc.SignalPending, status.AirgapUpdate.Workers[1].State)
+
+	var gotWorker0, gotWorker1 corev1.Node
+	assert.NoError(t, client.Get(t.Context(), crcli.ObjectKey{Name: "worker0"}, &gotWorker0))
+	assert.NoError(t, client.Get(t.Context(), crcli.ObjectKey{Name: "worker1"}, &gotWorker1))
+	assert.False(t, apsigv2.IsSignalingPresent(gotWorker1.GetAnnotations()), "worker1 must not be signaled")
+	var gotSignal apsigv2.SignalData
+	assert.NoError(t, gotSignal.Unmarshal(gotWorker0.GetAnnotations()))
+	if assert.NotNil(t, gotSignal.Status, "worker0 status must not be overwritten") {
+		assert.Equal(t, apsigcomm.Downloading, gotSignal.Status.Status)
+	}
+
+	t.Run("TransientGetErrorRetriesWithoutSignaling", func(t *testing.T) {
+		w0 := &corev1.Node{
+			TypeMeta: metav1.TypeMeta{Kind: "Node", APIVersion: "v1"},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:        "worker0",
+				Labels:      map[string]string{corev1.LabelOSStable: "theOS", corev1.LabelArchStable: "theArch"},
+				Annotations: existingAnnotations,
+			},
+		}
+		w1 := &corev1.Node{
+			TypeMeta: metav1.TypeMeta{Kind: "Node", APIVersion: "v1"},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "worker1",
+				Labels: map[string]string{corev1.LabelOSStable: "theOS", corev1.LabelArchStable: "theArch"},
+			},
+		}
+
+		var failGet atomic.Bool
+		failGet.Store(true)
+		errClient := crfake.NewClientBuilder().
+			WithObjects(w0, w1).
+			WithScheme(scheme).
+			WithInterceptorFuncs(interceptor.Funcs{
+				Get: func(ctx context.Context, c crcli.WithWatch, key crcli.ObjectKey, obj crcli.Object, opts ...crcli.GetOption) error {
+					if failGet.Load() && key.Name == "worker0" {
+						return errors.New("transient apiserver error")
+					}
+					return c.Get(ctx, key, obj, opts...)
+				},
+			}).
+			Build()
+
+		errProvider := NewAirgapUpdatePlanCommandProvider(
+			logrus.NewEntry(logrus.StandardLogger()),
+			errClient,
+			errClient,
+			map[string]apdel.ControllerDelegate{
+				"worker": apdel.NodeControllerDelegate(),
+			},
+			testutil.NewFakeClientFactory(),
+			[]string{},
+		)
+
+		errStatus := apv1beta2.PlanCommandStatus{
+			ID:    cmdID,
+			State: appc.PlanSchedulable,
+			AirgapUpdate: &apv1beta2.PlanCommandAirgapUpdateStatus{
+				Workers: []apv1beta2.PlanCommandTargetStatus{
+					apv1beta2.NewPlanCommandTargetStatus("worker0", appc.SignalPending),
+					apv1beta2.NewPlanCommandTargetStatus("worker1", appc.SignalPending),
+				},
+			},
+		}
+
+		nextState, retry, err := errProvider.Schedulable(t.Context(), "id123", cmd, &errStatus)
+		assert.NoError(t, err)
+		assert.True(t, retry)
+		assert.Equal(t, appc.PlanSchedulable, nextState)
+		assert.Equal(t, appc.SignalPending, errStatus.AirgapUpdate.Workers[0].State)
+		assert.Equal(t, appc.SignalPending, errStatus.AirgapUpdate.Workers[1].State)
+
+		failGet.Store(false)
+		var gotW1 corev1.Node
+		assert.NoError(t, errClient.Get(t.Context(), crcli.ObjectKey{Name: "worker1"}, &gotW1))
+		assert.False(t, apsigv2.IsSignalingPresent(gotW1.GetAnnotations()), "worker1 must not be signaled on transient Get error")
+	})
+
+	t.Run("StaleCacheReadsFromAPIReader", func(t *testing.T) {
+		staleW0 := &corev1.Node{
+			TypeMeta: metav1.TypeMeta{Kind: "Node", APIVersion: "v1"},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "worker0",
+				Labels: map[string]string{corev1.LabelOSStable: "theOS", corev1.LabelArchStable: "theArch"},
+			},
+		}
+		liveW0 := staleW0.DeepCopy()
+		liveW0.Annotations = existingAnnotations
+
+		w1 := &corev1.Node{
+			TypeMeta: metav1.TypeMeta{Kind: "Node", APIVersion: "v1"},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "worker1",
+				Labels: map[string]string{corev1.LabelOSStable: "theOS", corev1.LabelArchStable: "theArch"},
+			},
+		}
+
+		cachedClient := crfake.NewClientBuilder().WithObjects(staleW0, w1).WithScheme(scheme).Build()
+		apiReader := crfake.NewClientBuilder().WithObjects(liveW0, w1.DeepCopy()).WithScheme(scheme).Build()
+
+		staleProvider := NewAirgapUpdatePlanCommandProvider(
+			logrus.NewEntry(logrus.StandardLogger()),
+			cachedClient,
+			apiReader,
+			map[string]apdel.ControllerDelegate{
+				"worker": apdel.NodeControllerDelegate(),
+			},
+			testutil.NewFakeClientFactory(),
+			[]string{},
+		)
+
+		staleStatus := apv1beta2.PlanCommandStatus{
+			ID:    cmdID,
+			State: appc.PlanSchedulable,
+			AirgapUpdate: &apv1beta2.PlanCommandAirgapUpdateStatus{
+				Workers: []apv1beta2.PlanCommandTargetStatus{
+					apv1beta2.NewPlanCommandTargetStatus("worker0", appc.SignalPending),
+					apv1beta2.NewPlanCommandTargetStatus("worker1", appc.SignalPending),
+				},
+			},
+		}
+
+		nextState, retry, err := staleProvider.Schedulable(t.Context(), "id123", cmd, &staleStatus)
+		assert.NoError(t, err)
+		assert.False(t, retry)
+		assert.Equal(t, appc.PlanSchedulableWait, nextState)
+		assert.Equal(t, appc.SignalSent, staleStatus.AirgapUpdate.Workers[0].State)
+		assert.Equal(t, appc.SignalPending, staleStatus.AirgapUpdate.Workers[1].State)
+
+		var gotW0 corev1.Node
+		assert.NoError(t, cachedClient.Get(t.Context(), crcli.ObjectKey{Name: "worker0"}, &gotW0))
+		assert.False(t, apsigv2.IsSignalingPresent(gotW0.GetAnnotations()), "worker0 must not be re-signaled via cachedClient when apiReader sees it already signaled")
+
+		var gotW1 corev1.Node
+		assert.NoError(t, cachedClient.Get(t.Context(), crcli.ObjectKey{Name: "worker1"}, &gotW1))
+		assert.False(t, apsigv2.IsSignalingPresent(gotW1.GetAnnotations()), "worker1 must not be signaled when apiReader sees worker0 already signaled")
+	})
 }

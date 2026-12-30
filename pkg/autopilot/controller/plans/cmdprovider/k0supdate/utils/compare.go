@@ -25,6 +25,33 @@ func IsSignalDataSameCommand(cmdStatus apv1beta2.PlanCommandStatus, signalData a
 	return false
 }
 
+// IsSignalDataForCommand reports whether the signaling annotations on a node belong to
+// the given plan and command.
+func IsSignalDataForCommand(annotations map[string]string, planID string, cmdStatus apv1beta2.PlanCommandStatus) bool {
+	if !apsigv2.IsSignalingPresent(annotations) {
+		return false
+	}
+
+	var signalData apsigv2.SignalData
+	if err := signalData.Unmarshal(annotations); err != nil {
+		return false
+	}
+
+	if signalData.PlanID != planID {
+		return false
+	}
+
+	if !IsSignalDataSameCommand(cmdStatus, signalData) {
+		return false
+	}
+
+	if signalData.Command.ID != nil && *signalData.Command.ID != cmdStatus.ID {
+		return false
+	}
+
+	return true
+}
+
 // isSignalDataStatusDifferent determines if the signal node status and the signaling status have different
 // status values.
 func IsSignalDataStatusDifferent(signalNode apv1beta2.PlanCommandTargetStatus, signalDataStatus *apsigv2.Status) bool {

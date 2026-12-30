@@ -117,3 +117,136 @@ func TestIsSignalDataStatusDifferent(t *testing.T) {
 		})
 	}
 }
+
+func TestIsSignalDataForCommand(t *testing.T) {
+	cmdID := 123
+	otherCmdID := 456
+
+	marshalSignal := func(t *testing.T, sd apsigv2.SignalData) map[string]string {
+		t.Helper()
+		ann := map[string]string{}
+		assert.NoError(t, sd.Marshal(ann))
+		return ann
+	}
+
+	k0sCmdStatus := apv1beta2.PlanCommandStatus{
+		ID:        cmdID,
+		K0sUpdate: &apv1beta2.PlanCommandK0sUpdateStatus{},
+	}
+
+	validK0sUpdate := &apsigv2.CommandK0sUpdate{
+		URL:     "https://k0s.example.com/downloads/k0s-v99.99.99-theOS-theArch",
+		Version: "v99.99.99",
+		Sha256:  "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+	}
+	validAirgapUpdate := &apsigv2.CommandAirgapUpdate{
+		URL:     "https://k0s.example.com/downloads/k0s-v99.99.99-theOS-theArch",
+		Version: "v99.99.99",
+		Sha256:  "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+	}
+
+	tests := []struct {
+		name        string
+		annotations map[string]string
+		planID      string
+		cmdStatus   apv1beta2.PlanCommandStatus
+		expected    bool
+	}{
+		{
+			name: "MatchingK0sUpdateAndCommandID",
+			annotations: marshalSignal(t, apsigv2.SignalData{
+				PlanID:  "plan-1",
+				Created: "2026-01-01T00:00:00Z",
+				Command: apsigv2.Command{
+					ID:        &cmdID,
+					K0sUpdate: validK0sUpdate,
+				},
+			}),
+			planID:    "plan-1",
+			cmdStatus: k0sCmdStatus,
+			expected:  true,
+		},
+		{
+			name: "MatchingAirgapUpdateAndCommandID",
+			annotations: marshalSignal(t, apsigv2.SignalData{
+				PlanID:  "plan-1",
+				Created: "2026-01-01T00:00:00Z",
+				Command: apsigv2.Command{
+					ID:           &cmdID,
+					AirgapUpdate: validAirgapUpdate,
+				},
+			}),
+			planID: "plan-1",
+			cmdStatus: apv1beta2.PlanCommandStatus{
+				ID:           cmdID,
+				AirgapUpdate: &apv1beta2.PlanCommandAirgapUpdateStatus{},
+			},
+			expected: true,
+		},
+		{
+			name:        "NoSignalingAnnotations",
+			annotations: nil,
+			planID:      "plan-1",
+			cmdStatus:   k0sCmdStatus,
+			expected:    false,
+		},
+		{
+			name: "MalformedSignalingAnnotations",
+			annotations: map[string]string{
+				"k0sproject.io/autopilot-signal-version": apsigv2.Version,
+				"k0sproject.io/autopilot-signal-data":    "{not-valid-json",
+			},
+			planID:    "plan-1",
+			cmdStatus: k0sCmdStatus,
+			expected:  false,
+		},
+		{
+			name: "DifferentPlanID",
+			annotations: marshalSignal(t, apsigv2.SignalData{
+				PlanID:  "other-plan",
+				Created: "2026-01-01T00:00:00Z",
+				Command: apsigv2.Command{
+					ID:        &cmdID,
+					K0sUpdate: validK0sUpdate,
+				},
+			}),
+			planID:    "plan-1",
+			cmdStatus: k0sCmdStatus,
+			expected:  false,
+		},
+		{
+			name: "DifferentCommandType",
+			annotations: marshalSignal(t, apsigv2.SignalData{
+				PlanID:  "plan-1",
+				Created: "2026-01-01T00:00:00Z",
+				Command: apsigv2.Command{
+					ID:           &cmdID,
+					AirgapUpdate: validAirgapUpdate,
+				},
+			}),
+			planID:    "plan-1",
+			cmdStatus: k0sCmdStatus,
+			expected:  false,
+		},
+		{
+			name: "DifferentCommandID",
+			annotations: marshalSignal(t, apsigv2.SignalData{
+				PlanID:  "plan-1",
+				Created: "2026-01-01T00:00:00Z",
+				Command: apsigv2.Command{
+					ID:        &otherCmdID,
+					K0sUpdate: validK0sUpdate,
+				},
+			}),
+			planID:    "plan-1",
+			cmdStatus: k0sCmdStatus,
+			expected:  false,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			assert.Equal(t, test.expected, IsSignalDataForCommand(test.annotations, test.planID, test.cmdStatus))
+		})
+	}
+}
