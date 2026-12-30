@@ -206,6 +206,7 @@ func TestNewPlan(t *testing.T) {
 			provider := NewAirgapUpdatePlanCommandProvider(
 				logger,
 				client,
+				client,
 				map[string]apdel.ControllerDelegate{
 					"worker": apdel.NodeControllerDelegate(),
 				},

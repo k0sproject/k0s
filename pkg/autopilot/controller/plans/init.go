@@ -29,8 +29,8 @@ func RegisterControllers(ctx context.Context, logger *logrus.Entry, mgr crman.Ma
 	logger = logger.WithField("controller", "plans")
 
 	cmdProviders := []appc.PlanCommandProvider{
-		appk0supdate.NewK0sUpdatePlanCommandProvider(logger, mgr.GetClient(), controllerDelegateMap, cf, excludeFromPlans),
-		appagupdate.NewAirgapUpdatePlanCommandProvider(logger, mgr.GetClient(), controllerDelegateMap, cf, excludeFromPlans),
+		appk0supdate.NewK0sUpdatePlanCommandProvider(logger, mgr.GetClient(), mgr.GetAPIReader(), controllerDelegateMap, cf, excludeFromPlans),
+		appagupdate.NewAirgapUpdatePlanCommandProvider(logger, mgr.GetClient(), mgr.GetAPIReader(), controllerDelegateMap, cf, excludeFromPlans),
 	}
 
 	if leaderMode {

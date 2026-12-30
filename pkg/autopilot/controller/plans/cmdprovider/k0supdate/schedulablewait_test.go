@@ -548,6 +548,7 @@ func TestSchedulableWait(t *testing.T) {
 			provider := NewK0sUpdatePlanCommandProvider(
 				logrus.NewEntry(logrus.StandardLogger()),
 				client,
+				client,
 				map[string]apdel.ControllerDelegate{
 					"controller": apdel.ControlNodeControllerDelegate(),
 					"worker":     apdel.NodeControllerDelegate(),

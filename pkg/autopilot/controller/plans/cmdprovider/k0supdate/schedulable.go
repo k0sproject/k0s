@@ -24,6 +24,15 @@ func (kp *k0supdate) Schedulable(ctx context.Context, planID string, cmd apv1bet
 	logger := kp.logger.WithField("state", "schedulable")
 	logger.Info("Processing")
 
+	recovered, err := kp.reconcilePendingSignaledTargets(ctx, logger, planID, status)
+	if err != nil {
+		logger.WithError(err).Warn("Unable to check pending signal nodes, retrying")
+		return status.State, true, nil
+	}
+	if recovered {
+		return appc.PlanSchedulableWait, false, nil
+	}
+
 	// Once in 'Schedulable', we find the first signal node in 'PendingSignal'. If there
 	// are no other candidates, we're considered done.
 	//
@@ -178,4 +187,23 @@ func updatePlanCommandTargetStatusByName(name string, status apv1beta2.PlanComma
 			return
 		}
 	}
+}
+
+func (kp *k0supdate) reconcilePendingSignaledTargets(ctx context.Context, logger *logrus.Entry, planID string, status *apv1beta2.PlanCommandStatus) (bool, error) {
+	var targets []apv1beta2.PlanCommandTargetStatus
+	var label string
+	if !appku.IsCompleted(status.K0sUpdate.Controllers) {
+		targets = status.K0sUpdate.Controllers
+		label = "controller"
+	} else {
+		targets = status.K0sUpdate.Workers
+		label = "worker"
+	}
+
+	delegate, ok := kp.controllerDelegateMap[label]
+	if !ok {
+		return false, nil
+	}
+
+	return appku.ReconcilePendingSignaledTargets(ctx, kp.apiReader, logger, planID, *status, delegate, targets)
 }

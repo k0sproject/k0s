@@ -513,6 +513,7 @@ func TestNewPlan(t *testing.T) {
 			provider := NewK0sUpdatePlanCommandProvider(
 				logger,
 				client,
+				client,
 				map[string]apdel.ControllerDelegate{
 					"controller": apdel.ControlNodeControllerDelegate(),
 					"worker":     apdel.NodeControllerDelegate(),
