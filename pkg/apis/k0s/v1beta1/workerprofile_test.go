@@ -91,6 +91,19 @@ func TestWorkerProfiles(t *testing.T) {
 					}},
 			},
 			{
+				name: "Custom podLogsDir",
+				spec: map[string]any{
+					"podLogsDir": "/var/lib/k0s/pod-logs",
+				},
+			},
+			{
+				name: "Relative podLogsDir",
+				spec: map[string]any{
+					"podLogsDir": "pod-logs",
+				},
+				msg: `workerProfiles[0].values: Invalid value: invalid configuration: pod logs path "pod-logs" must be absolute path`,
+			},
+			{
 				name: "Invalid kubelet configuration",
 				spec: map[string]any{
 					"cpuManagerPolicyOptions": "full-pcpus-only=true",

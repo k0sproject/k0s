@@ -26,12 +26,13 @@ import (
 	"github.com/k0sproject/k0s/internal/pkg/stringmap"
 	"github.com/k0sproject/k0s/internal/pkg/templatewriter"
 	"github.com/k0sproject/k0s/internal/pkg/users"
+	"github.com/k0sproject/k0s/internal/supervisor"
 	"github.com/k0sproject/k0s/pkg/apis/k0s/v1beta1"
 	"github.com/k0sproject/k0s/pkg/component/featuregates"
 	"github.com/k0sproject/k0s/pkg/component/manager"
 	"github.com/k0sproject/k0s/pkg/config"
 	"github.com/k0sproject/k0s/pkg/constant"
-	"github.com/k0sproject/k0s/pkg/supervisor"
+	"github.com/k0sproject/k0s/pkg/etcd"
 )
 
 // APIServer implement the component interface to run kube api
@@ -372,7 +373,11 @@ func addEtcdArgs(args stringmap.StringMap, storage *v1beta1.StorageSpec, k0sVars
 		} // kine endpoint
 		args["etcd-servers"] = sockURL.String()
 	case v1beta1.EtcdStorageType:
-		args["etcd-servers"] = storage.Etcd.GetEndpointsAsString()
+		endpoints, err := etcd.Endpoints(storage.Etcd, k0sVars.EtcdSocketPath)
+		if err != nil {
+			return err
+		}
+		args["etcd-servers"] = strings.Join(endpoints, ",")
 		if storage.Etcd.IsTLSEnabled() {
 			args["etcd-cafile"] = storage.Etcd.GetCaFilePath(k0sVars.EtcdCertDir)
 			args["etcd-certfile"] = storage.Etcd.GetCertFilePath(k0sVars.CertRootDir)

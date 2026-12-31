@@ -22,17 +22,18 @@ import (
 
 	"github.com/k0sproject/k0s/cmd/internal"
 	workercmd "github.com/k0sproject/k0s/cmd/worker"
+	"github.com/k0sproject/k0s/internal/certificate"
 	"github.com/k0sproject/k0s/internal/pkg/dir"
 	"github.com/k0sproject/k0s/internal/pkg/file"
 	"github.com/k0sproject/k0s/internal/pkg/stringmap"
 	"github.com/k0sproject/k0s/internal/pkg/sysinfo"
 	"github.com/k0sproject/k0s/internal/supervised"
 	"github.com/k0sproject/k0s/internal/sync/value"
+	"github.com/k0sproject/k0s/internal/telemetry"
 	"github.com/k0sproject/k0s/pkg/apis/k0s/v1beta1"
 	"github.com/k0sproject/k0s/pkg/applier"
 	"github.com/k0sproject/k0s/pkg/autopilot/controller/updates"
 	"github.com/k0sproject/k0s/pkg/build"
-	"github.com/k0sproject/k0s/pkg/certificate"
 	"github.com/k0sproject/k0s/pkg/component/controller"
 	"github.com/k0sproject/k0s/pkg/component/controller/clusterconfig"
 	"github.com/k0sproject/k0s/pkg/component/controller/cplb"
@@ -47,7 +48,6 @@ import (
 	"github.com/k0sproject/k0s/pkg/constant"
 	"github.com/k0sproject/k0s/pkg/kubernetes"
 	"github.com/k0sproject/k0s/pkg/leaderelection"
-	"github.com/k0sproject/k0s/pkg/telemetry"
 	"github.com/k0sproject/k0s/pkg/token"
 
 	apitypes "k8s.io/apimachinery/pkg/types"
@@ -296,20 +296,29 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 			logrus.Info("Disabling k0s endpoint reconciler in favor of control plane load balancing")
 		}
 
-		workerInterface.usesIPTables = true
-		nodeComponents.Add(ctx, &iptables.Component{
-			IPTablesMode: c.IPTablesMode,
-			BinDir:       c.K0sVars.BinDir,
-		})
+		if cplbCfg.IsBGP() {
+			nodeComponents.Add(ctx, &cplb.BGP{
+				Config:         cplbCfg.BGP,
+				KubeConfigPath: c.K0sVars.AdminKubeConfigPath,
+				Address:        nodeConfig.Spec.API.Address,
+			})
+		} else {
+			workerInterface.usesIPTables = true
+			nodeComponents.Add(ctx, &iptables.Component{
+				IPTablesMode: c.IPTablesMode,
+				BinDir:       c.K0sVars.BinDir,
+			})
 
-		nodeComponents.Add(ctx, &cplb.Keepalived{
-			K0sVars:         c.K0sVars,
-			Config:          cplbCfg.Keepalived,
-			DetailedLogging: debug,
-			LogConfig:       debug,
-			KubeConfigPath:  c.K0sVars.AdminKubeConfigPath,
-			APIPort:         nodeConfig.Spec.API.Port,
-		})
+			nodeComponents.Add(ctx, &cplb.Keepalived{
+				K0sVars:         c.K0sVars,
+				Config:          cplbCfg.Keepalived,
+				DetailedLogging: debug,
+				LogConfig:       debug,
+				KubeConfigPath:  c.K0sVars.AdminKubeConfigPath,
+				APIPort:         nodeConfig.Spec.API.Port,
+				Address:         nodeConfig.Spec.API.Address,
+			})
+		}
 	}
 
 	var konnectivityServerCount controller.KonnectivityServerCounter
@@ -346,7 +355,6 @@ func (c *command) start(ctx context.Context, runtimeConfig *config.RuntimeConfig
 
 	if singleController {
 		numActiveControllers.Set(1)
-		//nolint:unparam // The count never changes, a nil channel never fires.
 		konnectivityServerCount = func() (controller.KonnectivityServerCount, <-chan struct{}) {
 			return controller.KonnectivityServerCount{Count: 1}, nil
 		}

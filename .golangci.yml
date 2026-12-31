@@ -94,6 +94,14 @@ linters:
       template: |-
         SPDX-FileCopyrightText: {{year}} k0s authors
         SPDX-License-Identifier: Apache-2.0
+    govet:
+      enable-all: true
+      disable:
+        # Wants struct fields to be ordered by size, not by what belongs together.
+        - fieldalignment
+        # Flags variables that are declared in a narrower scope on purpose,
+        # most of all the errors of if statements and closures.
+        - shadow
     misspell:
       locale: US
     modernize:

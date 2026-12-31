@@ -49,6 +49,9 @@ env:
   MAKEFLAGS: -j
   CURL_OPTS: --proto =https --tlsv1.2 --retry 5 --retry-all-errors --silent --show-error --location --fail
 
+permissions:
+  contents: read
+
 jobs:
   prepare:
     name: Prepare
@@ -97,6 +100,7 @@ jobs:
 
   build-k0s:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - target-os: linux
@@ -141,7 +145,6 @@ jobs:
     runs-on: ubuntu-24.04
 
     permissions:
-      id-token: write
       contents: write
 
     steps:
@@ -245,7 +248,7 @@ jobs:
         run: .github/workflows/prepare-build-env.sh
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
@@ -350,7 +353,7 @@ jobs:
         run: .github/workflows/prepare-build-env.sh
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false

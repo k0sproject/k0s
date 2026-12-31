@@ -64,7 +64,7 @@ jobs:
         run: .github/workflows/prepare-build-env.sh
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: matrix.target-os != 'linux'
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -136,7 +136,7 @@ jobs:
     runs-on: ubuntu-24.04
 
     env:
-      TOFU_VERSION: 1.13.9 # renovate: datasource=github-releases depName=opentofu/opentofu
+      TOFU_VERSION: 1.13.14 # renovate: datasource=github-releases depName=opentofu/opentofu
 
     defaults:
       run:

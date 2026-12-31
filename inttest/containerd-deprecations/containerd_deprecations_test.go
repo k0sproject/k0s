@@ -4,6 +4,7 @@
 package containerd_deprecations
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/suite"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 )
 
 type ContainerdDeprecationsSuite struct {
@@ -23,36 +25,37 @@ func (s *ContainerdDeprecationsSuite) TestContainerdDeprecationMonitor() {
 	s.T().Log("Adding deprecated containerd configuration")
 	s.addDeprecatedContainerdConfig()
 
-	s.Require().NoError(s.InitController(0))
-	s.Require().NoError(s.RunWorkers())
+	s.Require().NoError(s.InitController(0, "--enable-worker", "--feature-gates=ContainerdHasDeprecations=true"))
+
+	token, err := s.GetJoinToken("worker")
+	s.Require().NoError(err)
+	s.Require().NoError(s.RunWithToken(s.WorkerNode(0), token))
+	s.Require().NoError(s.RunWithToken(s.WorkerNode(1), token, "--feature-gates=ContainerdHasDeprecations=true"))
 
 	kc, err := s.KubeClient(s.ControllerNode(0))
 	s.Require().NoError(err)
 
+	s.Require().NoError(s.WaitForNodeReady(s.ControllerNode(0), kc))
 	s.Require().NoError(s.WaitForNodeReady(s.WorkerNode(0), kc))
+	s.Require().NoError(s.WaitForNodeReady(s.WorkerNode(1), kc))
 
-	s.T().Log("Checking for deprecation condition")
-	var foundCondition bool
-	s.Eventually(func() bool {
-		node, err := kc.CoreV1().Nodes().Get(ctx, s.WorkerNode(0), metav1.GetOptions{})
-		if err != nil {
-			s.T().Logf("Failed to get node: %v", err)
-			return false
-		}
+	s.Run("without feature gate", func() {
+		s.waitForConditions(ctx, kc, s.WorkerNode(0), map[corev1.NodeConditionType]corev1.ConditionStatus{
+			"ContainerdHasNoDeprecations": corev1.ConditionTrue,
+		}, "ContainerdHasDeprecations")
+	})
 
-		s.T().Logf("Node has %d conditions", len(node.Status.Conditions))
-		for _, cond := range node.Status.Conditions {
-			s.T().Logf("Condition: Type=%s, Status=%s, Reason=%s, Message=%s",
-				cond.Type, cond.Status, cond.Reason, cond.Message)
-			if cond.Type == "ContainerdHasNoDeprecations" {
-				foundCondition = true
-				return cond.Status == corev1.ConditionTrue
-			}
-		}
-		return false
-	}, 10*time.Minute, 10*time.Second, "Expected ContainerdHasNoDeprecations to be False")
+	s.Run("with ContainerdHasDeprecations feature gate", func() {
+		s.waitForConditions(ctx, kc, s.WorkerNode(1), map[corev1.NodeConditionType]corev1.ConditionStatus{
+			"ContainerdHasDeprecations": corev1.ConditionFalse,
+		}, "ContainerdHasNoDeprecations")
+	})
 
-	s.Require().True(foundCondition, "ContainerdHasNoDeprecations condition was never created")
+	s.Run("with ContainerdHasDeprecations feature gate on controller with worker", func() {
+		s.waitForConditions(ctx, kc, s.ControllerNode(0), map[corev1.NodeConditionType]corev1.ConditionStatus{
+			"ContainerdHasDeprecations": corev1.ConditionFalse,
+		}, "ContainerdHasNoDeprecations")
+	})
 
 	/* Containerd only has one deprecated option which is enabled CDI. Unfortunately
 	 * if it's explicitly disabled there is no deprecation warning because containerd
@@ -77,13 +80,44 @@ func (s *ContainerdDeprecationsSuite) TestContainerdDeprecationMonitor() {
 	*/
 }
 
-func (s *ContainerdDeprecationsSuite) addDeprecatedContainerdConfig() {
-	ssh, err := s.SSH(s.Context(), s.WorkerNode(0))
-	s.Require().NoError(err)
-	defer ssh.Disconnect()
+// waitForConditions waits until the node has all the expected conditions with
+// their expected status, and checks that none of the absent conditions are set.
+func (s *ContainerdDeprecationsSuite) waitForConditions(ctx context.Context, kc kubernetes.Interface, nodeName string, expected map[corev1.NodeConditionType]corev1.ConditionStatus, absent ...corev1.NodeConditionType) {
+	s.T().Logf("Waiting for conditions %v on node %s", expected, nodeName)
+	s.Eventually(func() bool {
+		node, err := kc.CoreV1().Nodes().Get(ctx, nodeName, metav1.GetOptions{})
+		if err != nil {
+			s.T().Logf("Failed to get node: %v", err)
+			return false
+		}
 
-	s.Require().NoError(ssh.Exec(s.Context(), "mkdir -p /etc/k0s/containerd.d", common.SSHStreams{}))
-	s.PutFile(s.WorkerNode(0), "/etc/k0s/containerd.d/deprecated.toml", deprecatedConfig)
+		s.T().Logf("Node %s has %d conditions", nodeName, len(node.Status.Conditions))
+		matching := 0
+		for _, cond := range node.Status.Conditions {
+			s.T().Logf("Condition: Type=%s, Status=%s, Reason=%s, Message=%s",
+				cond.Type, cond.Status, cond.Reason, cond.Message)
+			s.NotContains(absent, cond.Type, "Expected condition %s not to be set on node %s", cond.Type, nodeName)
+			if status, ok := expected[cond.Type]; ok && cond.Status == status {
+				matching++
+			}
+		}
+		return matching == len(expected)
+	}, 10*time.Minute, 10*time.Second, "Expected conditions %v on node %s", expected, nodeName)
+}
+
+func (s *ContainerdDeprecationsSuite) addDeprecatedContainerdConfig() {
+	nodes := []string{s.ControllerNode(0)}
+	for i := range s.WorkerCount {
+		nodes = append(nodes, s.WorkerNode(i))
+	}
+
+	for _, node := range nodes {
+		ssh, err := s.SSH(s.Context(), node)
+		s.Require().NoError(err)
+		s.Require().NoError(ssh.Exec(s.Context(), "mkdir -p /etc/k0s/containerd.d", common.SSHStreams{}))
+		ssh.Disconnect()
+		s.PutFile(node, "/etc/k0s/containerd.d/deprecated.toml", deprecatedConfig)
+	}
 }
 
 func TestContainerdDeprecationsSuite(t *testing.T) {
@@ -91,7 +125,7 @@ func TestContainerdDeprecationsSuite(t *testing.T) {
 		common.BootlooseSuite{
 			LaunchMode:      common.LaunchModeOpenRC,
 			ControllerCount: 1,
-			WorkerCount:     1,
+			WorkerCount:     2,
 		},
 	}
 	suite.Run(t, &s)

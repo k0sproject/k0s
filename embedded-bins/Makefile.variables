@@ -1,13 +1,13 @@
-alpine_image = docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+alpine_image = docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 alpine_patch_version = $(lastword $(subst :, ,$(firstword $(subst @, ,$(alpine_image)))))
 alpine_version = $(word 1,$(subst ., ,$(alpine_patch_version))).$(word 2,$(subst ., ,$(alpine_patch_version)))
 
 # renovate: datasource=golang-version depName=go
-go_version = 1.27.4
+go_version = 1.27.5
 golang_buildimage=docker.io/library/golang:$(go_version)-alpine$(alpine_version)
 
 # renovate: datasource=github-releases depName=opencontainers/runc
-runc_version = 1.5.3
+runc_version = 1.6.1
 runc_buildimage = $(golang_buildimage)
 runc_build_go_tags = "seccomp"
 #runc_build_go_cgo_enabled =
@@ -17,7 +17,7 @@ runc_build_go_ldflags = -w -s
 runc_build_go_ldflags_extra = -extldflags=-static
 
 # renovate: datasource=github-tags depName=containerd/containerd
-containerd_version_and_rev = 2.3.6@ee2735368117d2eb259779949d5e75cdafec9761
+containerd_version_and_rev = 2.3.9@8a49e16a35e363c2e9887bbaa8a6f8916e4923ef
 containerd_revision = $(word 2,$(subst @, ,$(containerd_version_and_rev)))
 containerd_version = $(word 1,$(subst @, ,$(containerd_version_and_rev)))
 containerd_build_extra_args = --build-arg REVISION=$(containerd_revision)
@@ -31,7 +31,7 @@ containerd_build_go_ldflags = -w -s
 containerd_build_go_ldflags_extra = -extldflags=-static
 
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
-kubernetes_version = 1.37.2
+kubernetes_version = 1.37.4
 kubernetes_buildimage = $(golang_buildimage)
 kubernetes_build_go_tags = "providerless"
 #kubernetes_build_go_cgo_enabled =
@@ -41,11 +41,11 @@ kubernetes_build_go_flags = "-v"
 kubernetes_build_go_ldflags_extra = -extldflags=-static
 
 # renovate: datasource=github-releases depName=k3s-io/kine
-kine_version = 0.17.5
+kine_version = 0.18.0
 kine_buildimage = $(golang_buildimage)
 kine_build_go_tags = nats
 #kine_build_go_cgo_enabled =
-# Flags taken from https://github.com/k3s-io/kine/blob/v0.17.5/scripts/build#L30
+# Flags taken from https://github.com/k3s-io/kine/blob/v0.18.0/scripts/build#L30
 kine_build_go_cgo_cflags = -DSQLITE_USE_ALLOCA=1
 
 #kine_build_go_flags =
@@ -53,7 +53,7 @@ kine_build_go_ldflags = -w -s
 kine_build_go_ldflags_extra = -extldflags=-static
 
 # renovate: datasource=github-releases depName=etcd-io/etcd
-etcd_version = 3.7.3
+etcd_version = 3.7.5
 etcd_buildimage = $(golang_buildimage)
 #etcd_build_go_tags =
 etcd_build_go_cgo_enabled = 0
@@ -63,7 +63,7 @@ etcd_build_go_ldflags = -w -s
 #etcd_build_go_ldflags_extra =
 
 # renovate: datasource=github-tags depName=kubernetes-sigs/apiserver-network-proxy
-konnectivity_version_and_rev = 0.37.0@ed32d91095e040b9f5c4cc6d01281fb21cd46dab
+konnectivity_version_and_rev = 0.37.3@e053c855e14530c1fc8be36a2df1029fc65e85ae
 konnectivity_revision = $(word 2,$(subst @, ,$(konnectivity_version_and_rev)))
 konnectivity_version = $(word 1,$(subst @, ,$(konnectivity_version_and_rev)))
 konnectivity_buildimage = $(golang_buildimage)

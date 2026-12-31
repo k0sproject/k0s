@@ -6,6 +6,7 @@ package controller
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -100,6 +101,7 @@ anonymous: null
 func (a *apiServerSuite) TestAddEtcdArgs() {
 	k0sVars := &config.CfgVars{
 		KineSocketPath: "/run/k0s/kine/kine.sock:2379",
+		EtcdSocketPath: "/run/k0s/etcd/localhost:2379",
 		CertRootDir:    "/var/lib/k0s/pki",
 		EtcdCertDir:    "/var/lib/k0s/pki/etcd",
 	}
@@ -128,7 +130,7 @@ func (a *apiServerSuite) TestAddEtcdArgs() {
 				},
 			},
 			stringmap.StringMap{
-				"etcd-servers":  "https://127.0.0.1:2379",
+				"etcd-servers":  "unixs:///run/k0s/etcd/localhost:2379",
 				"etcd-cafile":   filepath.FromSlash("/var/lib/k0s/pki/etcd/ca.crt"),
 				"etcd-certfile": filepath.FromSlash("/var/lib/k0s/pki/apiserver-etcd-client.crt"),
 				"etcd-keyfile":  filepath.FromSlash("/var/lib/k0s/pki/apiserver-etcd-client.key"),
@@ -174,6 +176,9 @@ func (a *apiServerSuite) TestAddEtcdArgs() {
 		},
 	} {
 		a.Run(tt.name, func() {
+			if runtime.GOOS == "windows" && tt.storage.Type == "etcd" && !tt.storage.Etcd.IsExternalClusterUsed() {
+				a.T().Skip("The internal etcd's unix socket is unsupported on Windows")
+			}
 			args := make(stringmap.StringMap)
 			a.Require().NoError(addEtcdArgs(args, tt.storage, k0sVars))
 			a.Equal(tt.expected, args)
@@ -190,6 +195,10 @@ func (a *apiServerSuite) TestAddEtcdArgs() {
 }
 
 func (a *apiServerSuite) TestAPIServer_BuildConfig() {
+	if runtime.GOOS == "windows" {
+		a.T().Skip("The internal etcd's unix socket is unsupported on Windows")
+	}
+
 	newAPIServer := func() *APIServer {
 		return &APIServer{
 			NodeConfig: v1beta1.DefaultClusterConfig(),
@@ -197,6 +206,7 @@ func (a *apiServerSuite) TestAPIServer_BuildConfig() {
 				CertRootDir:           "/var/lib/k0s/pki",
 				DataDir:               "/var/lib/k0s",
 				EtcdCertDir:           "/var/lib/k0s/pki/etcd",
+				EtcdSocketPath:        "/run/k0s/etcd/localhost:2379",
 				KonnectivitySocketDir: "/run/k0s/konnectivity-server",
 			},
 			LogLevel: "1",

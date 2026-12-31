@@ -23,7 +23,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/utils/ptr"
 
 	"github.com/sirupsen/logrus"
 	"sigs.k8s.io/yaml"
@@ -293,7 +292,7 @@ func makeTraefikPodManifest(podParams *traefikPodParams, installConfig *traefikI
 				VolumeSource: corev1.VolumeSource{
 					HostPath: &corev1.HostPathVolumeSource{
 						Path: podParams.hostConfigDir,
-						Type: ptr.To(corev1.HostPathDirectory),
+						Type: new(corev1.HostPathDirectory),
 					},
 				},
 			}},

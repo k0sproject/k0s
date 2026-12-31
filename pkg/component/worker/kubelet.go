@@ -18,12 +18,12 @@ import (
 	"github.com/k0sproject/k0s/internal/pkg/file"
 	"github.com/k0sproject/k0s/internal/pkg/net/resolvconf"
 	"github.com/k0sproject/k0s/internal/pkg/stringmap"
+	"github.com/k0sproject/k0s/internal/supervisor"
 	"github.com/k0sproject/k0s/pkg/apis/k0s/v1beta1"
 	"github.com/k0sproject/k0s/pkg/component/manager"
 	"github.com/k0sproject/k0s/pkg/config"
 	"github.com/k0sproject/k0s/pkg/constant"
 	"github.com/k0sproject/k0s/pkg/kubernetes"
-	"github.com/k0sproject/k0s/pkg/supervisor"
 
 	corev1 "k8s.io/api/core/v1"
 	apitypes "k8s.io/apimachinery/pkg/types"
@@ -85,6 +85,10 @@ func (k *Kubelet) lookupNodeName(ctx context.Context) (ipv4, ipv6 net.IP, _ erro
 	}
 
 	for _, addr := range ipaddrs {
+		if !addr.IP.IsGlobalUnicast() {
+			continue
+		}
+
 		if ipv4 == nil && addr.IP.To4() != nil {
 			ipv4 = addr.IP
 		} else if ipv6 == nil && addr.IP.To16() != nil && addr.IP.To4() == nil {
@@ -117,7 +121,7 @@ func (k *Kubelet) Start(ctx context.Context) error {
 		// Kubelet uses a DNS lookup of the node name to figure out the node IP,
 		// but will only pick one for a single family. Do something similar as
 		// kubelet, but for both IPv4 and IPv6.
-		// https://github.com/kubernetes/kubernetes/blob/v1.37.2/pkg/kubelet/nodestatus/setters.go#L151-L179
+		// https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/nodestatus/setters.go#L151-L179
 		ipv4, ipv6, err := k.lookupNodeName(ctx)
 		if err == nil && (ipv4 == nil || ipv6 == nil) {
 			err = fmt.Errorf("node name IP address lookup didn't return addresses for both families: IPv4: %s, IPv6: %s", ipv4, ipv6)

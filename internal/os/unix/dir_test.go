@@ -142,3 +142,47 @@ func TestDir_Filled(t *testing.T) {
 		assert.Equal(t, []byte("ipsum"), data)
 	}
 }
+
+func TestOpen_ModeRequiresCreate(t *testing.T) {
+	dirPath := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dirPath, "foo"), []byte("lorem"), 0644))
+
+	d, err := osunix.OpenDir(dirPath, 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, d.Close()) })
+
+	assertRejected := func(t *testing.T, op, path string, p osunix.Path, err error) {
+		if p != nil && !assert.Error(t, err, "A mode is meaningless when opening an existing path") {
+			assert.NoError(t, p.Close())
+			return
+		}
+
+		var pathErr *os.PathError
+		if assert.ErrorAs(t, err, &pathErr) {
+			assert.Equal(t, op, pathErr.Op)
+			assert.Equal(t, path, pathErr.Path)
+			assert.ErrorContains(t, pathErr.Err, "mode may only be used when creating")
+		}
+	}
+
+	t.Run("OpenPath rejects a mode without O_CREATE", func(t *testing.T) {
+		path := filepath.Join(dirPath, "foo")
+		p, err := osunix.OpenPath(path, os.O_RDONLY, 0644)
+		assertRejected(t, "open", path, p, err)
+	})
+
+	t.Run("OpenAt rejects a mode without O_CREATE", func(t *testing.T) {
+		p, err := d.OpenAt("foo", os.O_RDONLY, 0644)
+		assertRejected(t, "openat", "foo", p, err)
+	})
+
+	t.Run("OpenAt accepts a mode with O_CREATE", func(t *testing.T) {
+		p, err := d.OpenAt("bar", os.O_CREATE|os.O_WRONLY, 0600)
+		require.NoError(t, err)
+		require.NoError(t, p.Close())
+
+		if stat, err := fs.Stat(d, "bar"); assert.NoError(t, err) {
+			assert.Equal(t, os.FileMode(0600), stat.Mode(), "Expected the file to be created with the given mode")
+		}
+	})
+}

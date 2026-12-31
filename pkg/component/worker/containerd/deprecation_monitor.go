@@ -6,12 +6,14 @@ package containerd
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	introspectionAPI "github.com/containerd/containerd/api/services/introspection/v1"
 	containerdclient "github.com/containerd/containerd/v2/client"
 	"github.com/sirupsen/logrus"
 
+	"github.com/k0sproject/k0s/internal/featuregate"
 	"github.com/k0sproject/k0s/pkg/component/manager"
 	kubeutil "github.com/k0sproject/k0s/pkg/kubernetes"
 
@@ -29,8 +31,15 @@ const (
 	// componentName identifies this component in logs and events
 	componentName = "containerd-deprecation-monitor"
 
-	// Node condition type indicating containerd deprecation warnings
+	// Node condition type that is True when containerd reports no deprecation
+	// warnings. Its polarity is inverted compared to other node conditions, so
+	// it is replaced by nodeConditionContainerdHasDeprecations when the
+	// ContainerdHasDeprecations feature gate is enabled.
 	nodeConditionContainerdNoDeprecations corev1.NodeConditionType = "ContainerdHasNoDeprecations"
+
+	// Node condition type that is True when containerd reports deprecation
+	// warnings. Used when the ContainerdHasDeprecations feature gate is enabled.
+	nodeConditionContainerdHasDeprecations corev1.NodeConditionType = "ContainerdHasDeprecations"
 
 	// Event reason for deprecation detection
 	eventReasonDeprecationDetected = "ContainerdDeprecationDetected"
@@ -44,6 +53,10 @@ type DeprecationMonitor struct {
 	containerdSocketPath string
 	clients              kubeutil.ClientFactoryInterface
 	nodeName             apitypes.NodeName
+
+	// Whether to report the ContainerdHasDeprecations node condition instead
+	// of the ContainerdHasNoDeprecations one.
+	hasDeprecationsCondition bool
 
 	eventRecorder record.EventRecorder
 	log           *logrus.Entry
@@ -60,6 +73,8 @@ func NewDeprecationMonitor(containerdSocketPath string, clients kubeutil.ClientF
 		nodeName:             nodeName,
 		log:                  logrus.WithField("component", componentName),
 		stopCh:               make(chan struct{}),
+
+		hasDeprecationsCondition: featuregate.IsEnabled(featuregate.ContainerdHasDeprecations),
 	}
 }
 
@@ -193,7 +208,9 @@ func (d *DeprecationMonitor) getDeprecationWarnings(ctx context.Context) ([]*int
 	return resp.Deprecations, nil
 }
 
-// updateNodeCondition updates the ContainerdHasNoDeprecations condition on the node
+// updateNodeCondition updates the deprecation condition on the node and removes
+// the one that isn't in use, so that toggling the ContainerdHasDeprecations
+// feature gate leaves no stale condition behind.
 func (d *DeprecationMonitor) updateNodeCondition(ctx context.Context, client kubernetes.Interface, hasDeprecations bool) error {
 	node, err := client.CoreV1().Nodes().Get(ctx, string(d.nodeName), metav1.GetOptions{})
 	if err != nil {
@@ -201,25 +218,36 @@ func (d *DeprecationMonitor) updateNodeCondition(ctx context.Context, client kub
 	}
 
 	// Prepare the new condition
-	var status corev1.ConditionStatus
-	var reason, message string
+	conditionType, staleConditionType := nodeConditionContainerdNoDeprecations, nodeConditionContainerdHasDeprecations
+	if d.hasDeprecationsCondition {
+		conditionType, staleConditionType = staleConditionType, conditionType
+	}
 
+	var reason, message string
 	if hasDeprecations {
-		status = corev1.ConditionFalse
 		reason = "DeprecationsDetected"
 		message = "Containerd has detected deprecated configuration or runtime features"
 	} else {
-		status = corev1.ConditionTrue
 		reason = "NoDeprecations"
 		message = "No containerd deprecation warnings detected"
 	}
+
+	// The two condition types have opposite polarity.
+	status := corev1.ConditionFalse
+	if hasDeprecations == d.hasDeprecationsCondition {
+		status = corev1.ConditionTrue
+	}
+
+	node.Status.Conditions = slices.DeleteFunc(node.Status.Conditions, func(c corev1.NodeCondition) bool {
+		return c.Type == staleConditionType
+	})
 
 	// Update or add the condition
 	now := metav1.Now()
 	conditionFound := false
 
 	for i := range node.Status.Conditions {
-		if node.Status.Conditions[i].Type == nodeConditionContainerdNoDeprecations {
+		if node.Status.Conditions[i].Type == conditionType {
 			// Preserve LastTransitionTime if status hasn't changed
 			if node.Status.Conditions[i].Status != status {
 				node.Status.Conditions[i].LastTransitionTime = now
@@ -234,7 +262,7 @@ func (d *DeprecationMonitor) updateNodeCondition(ctx context.Context, client kub
 
 	if !conditionFound {
 		node.Status.Conditions = append(node.Status.Conditions, corev1.NodeCondition{
-			Type:               nodeConditionContainerdNoDeprecations,
+			Type:               conditionType,
 			Status:             status,
 			Reason:             reason,
 			Message:            message,
@@ -253,6 +281,7 @@ func (d *DeprecationMonitor) updateNodeCondition(ctx context.Context, client kub
 	d.log.WithFields(logrus.Fields{
 		"node":            d.nodeName,
 		"hasDeprecations": hasDeprecations,
+		"condition":       conditionType,
 		"status":          status,
 	}).Debug("Updated node condition")
 

@@ -6,12 +6,12 @@ on:
       - v* # Push events to matching v*, i.e. v1.0, v20.15.10
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   MAKEFLAGS: -j
   CURL_OPTS: --proto =https --tlsv1.2 --retry 5 --retry-all-errors --silent --show-error --location --fail
-  COSIGN_VERSION: "3.1.4" # renovate: datasource=github-releases depName=sigstore/cosign
+  COSIGN_VERSION: "3.1.7" # renovate: datasource=github-releases depName=sigstore/cosign
 
 jobs:
   release:
@@ -20,6 +20,8 @@ jobs:
       KUBECONFIG: ${{ github.workspace }}/kubeconfig
     name: release
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write # to create the release
     outputs:
       upload_url: ${{ steps.create_release.outputs.upload_url }}
       tag_name: ${{ steps.branch_name.outputs.TAG_NAME }}
@@ -49,6 +51,8 @@ jobs:
   x64:
     needs: release
     runs-on: [self-hosted, linux, x64]
+    permissions:
+      contents: write # to upload release assets
     env:
       SEGMENT_TOKEN: ${{ secrets.SEGMENT_WRITE_KEY_PROD }}
     steps:
@@ -104,7 +108,7 @@ jobs:
             --output-file=spdx.json.sig spdx.json
 
       - name: Set up Go for smoke tests
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
@@ -201,6 +205,8 @@ jobs:
   windows:
     needs: release
     runs-on: [self-hosted, linux, x64]
+    permissions:
+      contents: write # to upload release assets
     env:
       SEGMENT_TOKEN: ${{ secrets.SEGMENT_WRITE_KEY_PROD }}
       TARGET_OS: windows
@@ -301,6 +307,8 @@ jobs:
   arm64:
     needs: release
     runs-on: [self-hosted, linux, arm64]
+    permissions:
+      contents: write # to upload release assets
     env:
       SEGMENT_TOKEN: ${{ secrets.SEGMENT_WRITE_KEY_PROD }}
     steps:
@@ -348,7 +356,7 @@ jobs:
           cat k0s.sig
 
       - name: Set up Go for smoke tests
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
@@ -424,6 +432,8 @@ jobs:
   armv7:
     needs: release
     runs-on: [self-hosted, linux, arm]
+    permissions:
+      contents: write # to upload release assets
     env:
       SEGMENT_TOKEN: ${{ secrets.SEGMENT_WRITE_KEY_PROD }}
     steps:
@@ -463,7 +473,7 @@ jobs:
           cat k0s.sig
 
       - name: Set up Go for smoke tests
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
@@ -543,6 +553,8 @@ jobs:
       - arm64
       - armv7
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write # to upload release assets
     steps:
       - name: Download assets for generating checksums
         uses: robinraju/release-downloader@28fc21f50d76778e7023361aa1f863e717d3d56f # v1
@@ -575,6 +587,12 @@ jobs:
       packages: write
 
     steps:
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64,arm
+          cache-image: false
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -666,6 +684,8 @@ jobs:
     name: Upload conformance test results
     needs: [release, conformance-test]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write # to upload release assets
 
     strategy:
       fail-fast: false

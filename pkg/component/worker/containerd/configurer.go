@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	containerdversion "github.com/containerd/containerd/v2/version"
 	"github.com/pelletier/go-toml"
 )
 
@@ -55,7 +56,7 @@ func ValidateConfigFile(data []byte) error {
 func validateConfigTree(tree *toml.Tree) error {
 	var errs []error
 
-	if err := assertV3Config(tree); err != nil {
+	if err := assertSupportedVersion(tree); err != nil {
 		errs = append(errs, err)
 	}
 
@@ -73,7 +74,9 @@ func hasV2CRIConfig(tree *toml.Tree) bool {
 	return tree.HasPath([]string{"plugins", "io.containerd.grpc.v1.cri"})
 }
 
-func assertV3Config(tree *toml.Tree) error {
+// Checks that the configuration's version, if set, is neither older than
+// version 3 nor newer than what containerd understands.
+func assertSupportedVersion(tree *toml.Tree) error {
 	version := tree.Get("version")
 	if version != nil {
 		v, ok := version.(int64)
@@ -81,8 +84,11 @@ func assertV3Config(tree *toml.Tree) error {
 			return fmt.Errorf("unexpected type for version field: expected int64, got %T", version)
 		}
 
-		if v != 3 {
-			return fmt.Errorf("unsupported configuration version: expected 3, got %d", v)
+		if v < 3 {
+			return fmt.Errorf("unsupported configuration version: expected at least 3, got %d", v)
+		}
+		if v > containerdversion.ConfigVersion {
+			return fmt.Errorf("unsupported configuration version: expected at most %d, got %d", containerdversion.ConfigVersion, v)
 		}
 	}
 	return nil

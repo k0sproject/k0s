@@ -64,7 +64,7 @@ func (m *Manager) EnsureCA(name, cn string, expiry time.Duration) error {
 	req := new(csr.CertificateRequest)
 	req.KeyRequest = csr.NewKeyRequest()
 	req.KeyRequest.A = "rsa"
-	req.KeyRequest.S = 2048
+	req.KeyRequest.S = 4096
 	req.CN = cn
 	req.CA = &csr.CAConfig{
 		Expiry: expiry.String(),
@@ -109,7 +109,7 @@ func (m *Manager) EnsureCertificate(certReq Request, ownerID int, expiry time.Du
 		}
 
 		req.KeyRequest.A = "rsa"
-		req.KeyRequest.S = 2048
+		req.KeyRequest.S = 3072
 		req.Hosts = stringslice.Unique(certReq.Hostnames)
 
 		var key, csrBytes []byte
@@ -266,7 +266,7 @@ func (m *Manager) CreateKeyPair(name string, k0sVars *config.CfgVars, ownerID in
 	}
 
 	reader := rand.Reader
-	bitSize := 2048
+	bitSize := 3072
 
 	key, err := rsa.GenerateKey(reader, bitSize)
 	if err != nil {
