@@ -60,6 +60,7 @@ type ControlNodeList struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="State",type="string",JSONPath=".status.state"
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
+// +kubebuilder:validation:XValidation:rule="self.spec == oldSelf.spec || !has(oldSelf.status) || !(oldSelf.status.state in ['Schedulable', 'SchedulableWait'])",message="spec is immutable while the plan is in progress"
 // +genclient
 // +genclient:nonNamespaced
 type Plan struct {

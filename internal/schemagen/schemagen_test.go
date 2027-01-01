@@ -120,6 +120,10 @@ func TestList(t *testing.T) {
 	identifiers, err := List()
 	require.NoError(t, err)
 	require.Contains(t, identifiers, Identifier{APIVersion: "k0s.k0sproject.io/v1beta1", Kind: "ClusterConfig"})
+	for _, id := range identifiers {
+		_, err := Generate(id.APIVersion, id.Kind)
+		require.NoError(t, err, "Listed schema should be generated: %s", id)
+	}
 }
 
 func TestGenerateRequiresKnownSchema(t *testing.T) {

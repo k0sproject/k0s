@@ -242,6 +242,12 @@ structural:
       - '{"key":"value"}'
     invalid:
       - '{"key":false}'
+  - name: kubernetes transition rules
+    schema: '{"type":"integer","x-kubernetes-validations":[{"rule":"self >= oldSelf"}]}'
+    valid:
+      - '1'
+    invalid:
+      - '"text"'
 unsupported:
   - name: nullable
     schema: '{"type":"string","nullable":true}'
@@ -254,6 +260,12 @@ unsupported:
     error: 'unsupported schema keyword "allOf"'
   - name: kubernetes validations
     schema: '{"x-kubernetes-validations":[{"rule":"self > 0"}]}'
+    error: 'unsupported schema keyword "x-kubernetes-validations"'
+  - name: kubernetes validations after a transition rule
+    schema: '{"x-kubernetes-validations":[{"rule":"self >= oldSelf"},{"rule":"self > 0"}]}'
+    error: 'unsupported schema keyword "x-kubernetes-validations"'
+  - name: kubernetes validations with optional old value
+    schema: '{"x-kubernetes-validations":[{"rule":"self > oldSelf.orValue(0)","optionalOldSelf":true}]}'
     error: 'unsupported schema keyword "x-kubernetes-validations"'
   - name: int32 string format
     schema: '{"type":"string","format":"int32"}'

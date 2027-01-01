@@ -419,6 +419,10 @@ spec:
         required:
         - spec
         type: object
+        x-kubernetes-validations:
+        - message: spec is immutable while the plan is in progress
+          rule: self.spec == oldSelf.spec || !has(oldSelf.status) || !(oldSelf.status.state
+            in ['Schedulable', 'SchedulableWait'])
     served: true
     storage: true
     subresources:
