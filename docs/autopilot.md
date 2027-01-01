@@ -95,11 +95,13 @@ update instructions.
 ### Plans are Immutable
 
 * When you apply a `Plan`, **autopilot** evaluates all of the controllers and workers that
-should be included into the `Plan`, and tracks them in the status. After this point, no
-additional changes to the plan (other than status) will be recognized.
+should be included into the `Plan`, and tracks them in the status. After this point, the
+API server rejects changes to the `spec` until the `Plan` [has ended](#plan-status).
   * This helps in largely dynamic worker node environments where nodes that may have been
     matched by the `selector` discovery method no longer exist by the time the update
     is ready to be scheduled.
+  * Changing the `spec` of a `Plan` that has ended doesn't start another update. See
+    [Running another update](#running-another-update).
 
 ### Controller Quorum Safety
 

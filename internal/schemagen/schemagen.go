@@ -171,6 +171,17 @@ func structuralSchema(source map[string]any, openObject, root bool) (map[string]
 			delete(schema, key)
 		case "x-kubernetes-list-type", "x-kubernetes-list-map-keys", "x-kubernetes-preserve-unknown-fields":
 			delete(schema, key)
+		case "x-kubernetes-validations":
+			// Transition rules only constrain updates. They don't affect
+			// whether a single document is valid, so they can be omitted.
+			for _, validation := range source[key].([]any) {
+				validation := validation.(map[string]any)
+				rule, _ := validation["rule"].(string)
+				if validation["optionalOldSelf"] == true || !strings.Contains(rule, "oldSelf") {
+					return nil, fmt.Errorf("unsupported schema keyword %q", key)
+				}
+			}
+			delete(schema, key)
 		case "properties":
 			properties := source[key].(map[string]any)
 			converted := make(map[string]any, len(properties))
